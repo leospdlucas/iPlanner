@@ -768,6 +768,18 @@ body::before {
   color: var(--acc);
   padding-right: 4px;
 }
+/* rascunho: parece um bloco, mas ainda não é — vira bloco quando ganha texto */
+.blk.rascunho {
+  border: 1px dashed var(--ink-3);
+  border-left: 2.5px dashed var(--ink-3);
+  background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+  z-index: 5;
+}
+.blk.rascunho textarea::placeholder {
+  color: var(--ink-3);
+  font-style: italic;
+}
+
 .blk.sel {
   border: 1.5px solid var(--ink);
   border-left-width: 2.5px;

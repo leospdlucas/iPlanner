@@ -9,6 +9,7 @@ import {
   definirTextoDoBloco,
   definirTintaDoBloco,
   inserirBloco,
+  limparBlocosVazios,
   moverBloco,
   redimensionarBloco,
 } from "@/lib/dominio/blocos";
@@ -93,6 +94,14 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
   const [selecionado, definirSelecionado] = useState<string | null>(null);
   const [editando, definirEditando] = useState<string | null>(null);
   const [criando, definirCriando] = useState<{ faixa: Faixa; a: number; b: number } | null>(null);
+  // O que a pessoa está escrevendo antes de virar bloco. Enquanto é rascunho,
+  // nada foi gravado: clicar fora sem escrever não deixa rastro na grade.
+  const [rascunho, definirRascunho] = useState<{
+    faixa: Faixa;
+    primeiro: number;
+    ultimo: number;
+    texto: string;
+  } | null>(null);
   const [previa, definirPrevia] = useState<Previa | null>(null);
   const [motivoDe, definirMotivoDe] = useState<Bloco | null>(null);
   const [agora, definirAgora] = useState<number | null>(null);
@@ -147,6 +156,36 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
     [estreito, vista],
   );
 
+  /** Blocos sem texto não significam nada — e versões antigas do app deixavam alguns. */
+  const limparVazios = useCallback(() => {
+    if (!blocos.some((b) => !b.texto.trim())) return;
+    aplicar((p) => atualizarDia(p, data, (d) => limparBlocosVazios(d)), { semHistorico: true });
+  }, [aplicar, blocos, data]);
+
+  const confirmarRascunho = () => {
+    const atual = rascunho;
+    definirRascunho(null);
+    if (!atual) return;
+
+    const texto = atual.texto.trim();
+    if (!texto) return; // clicou, não escreveu: nada acontece
+
+    const inicio = faixas[atual.primeiro]?.inicio;
+    const fim = faixas[atual.ultimo]?.fim;
+    if (inicio === undefined || fim === undefined) return;
+
+    let criado: string | null = null;
+    aplicar((p) =>
+      atualizarDia(p, data, (d) => {
+        const resultado = inserirBloco(d, { faixa: atual.faixa, inicio, fim, texto }, faixas);
+        if (!resultado) return d;
+        criado = resultado.bloco.id;
+        return resultado.dia;
+      }),
+    );
+    if (criado) definirSelecionado(criado);
+  };
+
   const aoPressionar = (evento: React.PointerEvent<HTMLDivElement>) => {
     if (evento.button !== 0) return;
     const alvo = evento.target as HTMLElement;
@@ -158,6 +197,7 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
 
     const indice = indiceDoY(evento.clientY);
     if (indice === null) return;
+    limparVazios();
 
     const elementoAlca = alvo.closest("[data-alca]") as HTMLElement | null;
     const elementoBloco = alvo.closest("[data-bloco]") as HTMLElement | null;
@@ -237,26 +277,11 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
     gesto.current = null;
 
     if (atual?.tipo === "criar" && criando) {
-      const a = Math.min(criando.a, criando.b);
-      const b = Math.max(criando.a, criando.b);
-      const inicio = faixas[a]!.inicio;
-      const fim = faixas[b]!.fim;
-      let criado: string | null = null;
-
-      aplicar((p) =>
-        atualizarDia(p, data, (d) => {
-          const resultado = inserirBloco(d, { faixa: criando.faixa, inicio, fim }, faixas);
-          if (!resultado) return d;
-          criado = resultado.bloco.id;
-          return resultado.dia;
-        }),
-      );
-
+      const primeiro = Math.min(criando.a, criando.b);
+      const ultimo = Math.max(criando.a, criando.b);
       definirCriando(null);
-      if (criado) {
-        definirSelecionado(criado);
-        definirEditando(criado);
-      }
+      // Abre o rascunho no lugar escolhido; o bloco só nasce se houver texto.
+      definirRascunho({ faixa: criando.faixa, primeiro, ultimo, texto: "" });
       return;
     }
 
@@ -377,6 +402,7 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
             }
             onBlur={() => {
               definirEditando(null);
+              limparVazios();
               if (!bloco.texto.trim()) {
                 aplicar((p) => atualizarDia(p, data, (d) => apagarBloco(d, bloco.id)));
                 definirSelecionado(null);
@@ -394,7 +420,7 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
         ) : (
           <>
             {bloco.estado === "feito" ? <span className="check">✓</span> : null}
-            <span className="txt">{bloco.texto || "—"}</span>
+            <span className="txt">{bloco.texto}</span>
             {bloco.estado === "nao-feito" ? (
               <span className="motivo">
                 <b className="marca">não fiz</b>
@@ -516,10 +542,26 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
         <div className="lane lane--d limpa">
           {blocosDiario.map(renderizarBloco)}
           {criando?.faixa === "diario" ? <Fantasma criando={criando} faixas={faixas} /> : null}
+          {rascunho?.faixa === "diario" ? (
+            <EditorDeRascunho
+              rascunho={rascunho}
+              aoEscrever={(texto) => definirRascunho({ ...rascunho, texto })}
+              aoConfirmar={confirmarRascunho}
+              aoCancelar={() => definirRascunho(null)}
+            />
+          ) : null}
         </div>
         <div className="lane lane--a limpa">
           {blocosAlternativo.map(renderizarBloco)}
           {criando?.faixa === "alternativo" ? <Fantasma criando={criando} faixas={faixas} /> : null}
+          {rascunho?.faixa === "alternativo" ? (
+            <EditorDeRascunho
+              rascunho={rascunho}
+              aoEscrever={(texto) => definirRascunho({ ...rascunho, texto })}
+              aoConfirmar={confirmarRascunho}
+              aoCancelar={() => definirRascunho(null)}
+            />
+          ) : null}
         </div>
 
         {indiceDoAgora !== null ? (
@@ -535,7 +577,8 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
 
         {blocos.length === 0 && !criando ? (
           <p className="dica-vazia">
-            Arraste pelos horários para abrir um bloco — como mesclar células na planilha.
+            Clique num horário para escrever, ou arraste por vários para abrir um bloco —
+            como mesclar células na planilha.
           </p>
         ) : null}
 
@@ -649,6 +692,42 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
         />
       ) : null}
     </>
+  );
+}
+
+function EditorDeRascunho({
+  rascunho,
+  aoEscrever,
+  aoConfirmar,
+  aoCancelar,
+}: {
+  rascunho: { primeiro: number; ultimo: number; texto: string };
+  aoEscrever: (texto: string) => void;
+  aoConfirmar: () => void;
+  aoCancelar: () => void;
+}) {
+  const quantidade = rascunho.ultimo - rascunho.primeiro + 1;
+  return (
+    <div
+      className={`blk rascunho ${classeDeTamanho(quantidade, rascunho.texto)}`}
+      style={{ "--i": rascunho.primeiro, "--n": quantidade } as React.CSSProperties}
+    >
+      <textarea
+        autoFocus
+        value={rascunho.texto}
+        onChange={(evento) => aoEscrever(evento.target.value)}
+        onBlur={aoConfirmar}
+        onKeyDown={(evento) => {
+          if (evento.key === "Enter" && !evento.shiftKey) {
+            evento.preventDefault();
+            evento.currentTarget.blur();
+          }
+          if (evento.key === "Escape") aoCancelar();
+        }}
+        placeholder="o que vai aqui?"
+        aria-label="Texto do novo bloco"
+      />
+    </div>
   );
 }
 

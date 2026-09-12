@@ -514,6 +514,7 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
 
       <div
         className="grid"
+        style={{ "--faixas": faixas.length } as React.CSSProperties}
         ref={gradeRef}
         onPointerDown={aoPressionar}
         onPointerMove={aoArrastar}

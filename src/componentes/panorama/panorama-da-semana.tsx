@@ -73,7 +73,7 @@ export function PanoramaDaSemana({ semanaId }: { semanaId: SemanaId }) {
         ))}
       </div>
 
-      <div className="pano">
+      <div className="pano" style={{ "--faixas": faixas.length } as React.CSSProperties}>
         <div className="tempos">
           {faixas.map((faixa) => (
             <div key={faixa.inicio} className={faixa.cheia ? "t hour" : "t half"}>

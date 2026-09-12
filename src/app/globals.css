@@ -571,7 +571,10 @@ body::before {
 .grid {
   position: relative;
   flex: 0 0 auto;
-  height: calc(30 * var(--row));
+  /* A quantidade de faixas vem da régua escolhida (30 na da planilha, 38 de
+     meia em meia, 19 de hora em hora). Fixar 30 aqui fazia o clique cair na
+     linha errada quando a régua mudava. */
+  height: calc(var(--faixas, 30) * var(--row));
   border: 1px solid var(--rule-h);
   border-top: none;
   background: var(--paper);
@@ -1512,7 +1515,7 @@ input.tx:focus::placeholder {
 .pano .coluna {
   position: relative;
   border-left: 1px solid var(--rule);
-  height: calc(30 * var(--row-pano, 14px));
+  height: calc(var(--faixas, 30) * var(--row-pano, 14px));
   background: repeating-linear-gradient(
     to bottom,
     transparent 0 calc(var(--row-pano, 14px) - 1px),

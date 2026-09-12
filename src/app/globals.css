@@ -279,6 +279,34 @@ body::before {
 .acao-barra:hover {
   background: rgba(255, 255, 255, 0.09);
 }
+.sinc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--on-slate-2);
+  margin-right: 4px;
+}
+.sinc .dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #7e9a6e;
+}
+.sinc .lab {
+  font-family: var(--serif);
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  font-size: 9px;
+  font-weight: 600;
+}
+.sinc--sincronizando .dot {
+  background: var(--on-slate-2);
+}
+.sinc--sem-rede .dot,
+.sinc--erro .dot {
+  background: var(--acc-2);
+}
+
 .saved {
   display: flex;
   align-items: center;
@@ -1696,6 +1724,19 @@ dialog.painel .corpo {
   gap: 8px;
   flex-wrap: wrap;
 }
+.chave-sincronia {
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  background: var(--fill);
+  border: 1px solid var(--rule-h);
+  padding: 8px 10px;
+  border-radius: 1px;
+  user-select: all;
+  word-break: break-all;
+}
+
 .nota {
   font-size: 11px;
   color: var(--ink-3);

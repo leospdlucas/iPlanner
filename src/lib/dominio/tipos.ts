@@ -25,8 +25,18 @@ export type EstadoBloco = "feito" | "nao-feito" | "adiado";
 /** Cores de bloco. Nomes de categoria, não de cor: a paleta é do tema. */
 export type Tinta = "trabalho" | "estudo" | "igreja" | "casa" | "saude" | "lazer";
 
+/**
+ * Quando a entidade foi editada pela última vez (epoch em ms).
+ *
+ * É o que permite juntar dois aparelhos sem perder trabalho: na dúvida entre
+ * duas versões da mesma coisa, vence a mais recente. Fica opcional porque
+ * planners gravados antes do sincronismo não têm o campo.
+ */
+export type Carimbo = number;
+
 export interface Bloco {
   id: string;
+  atualizadoEm?: Carimbo;
   faixa: Faixa;
   /** Início em minutos, alinhado a uma borda de horário do preset. */
   inicio: Minutos;
@@ -44,8 +54,14 @@ export interface Dia {
   blocos: Bloco[];
   /** "Anotações / Diário" — texto livre com quebras de linha. */
   diario: string;
+  diarioAtualizadoEm?: Carimbo;
   /** A rotina do dia da semana já foi aplicada aqui? Evita reaplicar. */
   rotinaAplicada?: boolean;
+  /**
+   * Lápides: id do bloco apagado → quando. Sem isso, o outro aparelho, que
+   * ainda tem o bloco, o ressuscitaria na próxima sincronização.
+   */
+  removidos?: Record<string, Carimbo>;
 }
 
 export type EstadoCompromisso = "aberto" | "realizado" | "adiado";
@@ -55,6 +71,7 @@ export interface Compromisso {
   id: string;
   texto: string;
   estado: EstadoCompromisso;
+  atualizadoEm?: Carimbo;
 }
 
 /** Linha simples de lista ("Metas e Planos", "Outras Metas Pessoais ou da Dupla"). */
@@ -62,6 +79,7 @@ export interface Linha {
   id: string;
   texto: string;
   feito?: boolean;
+  atualizadoEm?: Carimbo;
 }
 
 /** Linha de "Compromissos Adiados" + "Prazo para cumprir". */
@@ -76,6 +94,7 @@ export interface Adiado {
   blocoRef?: { data: DataISO; blocoId: string };
   /** Veio herdado da semana anterior. */
   herdadoDe?: SemanaId;
+  atualizadoEm?: Carimbo;
 }
 
 /** Linha de "Anotações - Lista de tarefas". */
@@ -88,6 +107,7 @@ export interface Tarefa {
   feito: boolean;
   /** Espelhada de um compromisso (como as fórmulas =B6 da planilha). */
   compromissoId?: string;
+  atualizadoEm?: Carimbo;
 }
 
 /** Metas digitadas para a semana (as células cinza da planilha). */
@@ -107,6 +127,10 @@ export interface Semana {
   outrasMetas: Linha[];
   tarefas: Tarefa[];
   dias: Record<DataISO, Dia>;
+  cabecalhoAtualizadoEm?: Carimbo;
+  metaSemanalAtualizadoEm?: Carimbo;
+  /** Lápides das listas da semana (compromissos, metas, adiados, tarefas). */
+  removidos?: Record<string, Carimbo>;
 }
 
 export interface BlocoRotina {
@@ -149,4 +173,11 @@ export interface Planner {
   /** Metas mensais digitadas, por mês. */
   metasMensais: Record<MesId, MetasContagem>;
   semanas: Record<SemanaId, Semana>;
+  /** Carimbos do que não é lista: perfil, ajustes, rotina e metas mensais. */
+  carimbos?: {
+    perfil?: Carimbo;
+    ajustes?: Carimbo;
+    rotina?: Partial<Record<DiaDaSemanaISO, Carimbo>>;
+    metasMensais?: Record<MesId, Carimbo>;
+  };
 }

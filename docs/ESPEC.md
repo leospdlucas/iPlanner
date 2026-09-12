@@ -184,13 +184,33 @@ semana ao lado. Clicar num bloco abre o dia.
   "0" das fórmulas é ignorado. Sem data em "Dia:", a semana é a que estiver aberta (com aviso).
 - **Backup** JSON e **impressão** A4 paisagem (uma página por painel).
 
-### 2.7 Ajustes
+### 2.7 Sincronismo entre aparelhos
+
+Sem conta: o pareamento é por **chave** (160 bits, alfabeto sem letras ambíguas, em grupos de
+quatro). O servidor guarda o planner sob a **impressão** SHA-256 da chave — nunca a chave —, o
+que significa que um vazamento do banco não abre os planners e que o servidor não sabe de quem é
+o que guarda.
+
+Mesclagem por item, não por arquivo: cada entidade tem `atualizadoEm` e cada remoção deixa uma
+lápide (`removidos: id → quando`). O carimbo é posto num lugar só (`src/lib/sincronia/carimbo.ts`),
+comparando o planner antes e depois de cada edição — o domínio segue puro e sem relógio. Regras:
+entre duas versões da mesma coisa vence a de carimbo mais novo; uma lápide só apaga se for mais
+nova que a última edição do item (assim, reescrever depois de apagar traz o item de volta);
+lápides com mais de 60 dias são podadas.
+
+Gravação com versão otimista: o aparelho manda a versão que leu; se o servidor já estiver à
+frente, responde 409 com o conteúdo atual e o navegador mescla e tenta de novo (até 3 vezes).
+Gatilhos: ao abrir, ao voltar o foco, quando a rede volta, a cada 20 s e 2,5 s depois de cada
+edição. O estado aparece na barra do app (sincronizado / sincronizando / sem rede / parada).
+
+### 2.8 Ajustes
 
 Nome de quem planeja · rótulo da dupla · régua de horários (como na planilha / meia em meia /
 de hora em hora) · **tamanho da letra (80%–180%, escala tudo junto)** · tema (sistema / claro /
-escuro) · exportar-importar planilha · imprimir · backup · versão.
+escuro) · sincronismo entre aparelhos (chave) · exportar-importar planilha · imprimir · backup ·
+versão.
 
-### 2.8 Versão e atualização
+### 2.9 Versão e atualização
 
 `src/lib/versao.ts` com `VERSAO` semver + comparação numérica testada; `/api/versao` dinâmica
 sem cache; `VerificadorDeVersao` consulta ao abrir, ao focar, ao voltar a ficar visível e a cada

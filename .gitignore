@@ -25,3 +25,6 @@ Thumbs.db
 # rascunhos locais
 /rascunho/
 /.claude/
+
+# planners sincronizados no modo de desenvolvimento (sem banco)
+/.sincronia/

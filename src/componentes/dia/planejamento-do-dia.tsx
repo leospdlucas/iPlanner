@@ -6,6 +6,7 @@ import type { Vista } from "@/componentes/casco/casco-do-app";
 import { useAplicar, useFaixas, usePlanner } from "@/ganchos/planner";
 import {
   apagarBloco,
+  blocoNoMinuto,
   definirTextoDoBloco,
   definirTintaDoBloco,
   inserirBloco,
@@ -380,8 +381,7 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
         className={classes}
         data-bloco={bloco.id}
         style={{ "--i": primeiro, "--n": quantidade } as React.CSSProperties}
-        onDoubleClick={() => definirEditando(bloco.id)}
-        title={rotuloDeIntervalo(ajustado.inicio, ajustado.fim)}
+        title={`${rotuloDeIntervalo(ajustado.inicio, ajustado.fim)} — dois cliques para editar`}
       >
         {selecionado === bloco.id && !emEdicao ? (
           <span className="span">{rotuloDeIntervalo(ajustado.inicio, ajustado.fim)}</span>
@@ -520,6 +520,19 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
         onPointerMove={aoArrastar}
         onPointerUp={aoSoltar}
         onPointerCancel={aoSoltar}
+        onDoubleClick={(evento) => {
+          // Enquanto a grade captura o ponteiro (para o arraste), o navegador
+          // entrega o duplo clique à grade e não ao bloco — o alvo do evento é
+          // inútil aqui. Então descobrimos pelo lugar: qual faixa, qual coluna.
+          const indice = indiceDoY(evento.clientY);
+          const faixa = faixaDoX(evento.clientX);
+          const minuto = indice === null ? undefined : faixas[indice]?.inicio;
+          if (!dia || !faixa || minuto === undefined) return;
+          const bloco = blocoNoMinuto(dia, faixa, minuto);
+          if (!bloco) return;
+          definirSelecionado(bloco.id);
+          definirEditando(bloco.id);
+        }}
       >
         <div className="lane lane--d" />
         <div className="lane lane--a" />

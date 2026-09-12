@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { DialogoDeAjustes } from "@/componentes/ajustes/dialogo-de-ajustes";
+import { Sincronizador } from "@/componentes/sistema/sincronizador";
 import {
   ABREVIACOES_DIAS,
   SLUGS_DIAS,
@@ -48,6 +49,7 @@ export function CascoDoApp({ semanaId, aba, esquerda, direita, vista }: Props) {
   const planner = usePlannerStore((estado) => estado.planner);
   const salvando = usePlannerStore((estado) => estado.salvando);
   const salvoEm = usePlannerStore((estado) => estado.salvoEm);
+  const sincronia = usePlannerStore((estado) => estado.sincronia);
   const desfazer = usePlannerStore((estado) => estado.desfazer);
   const refazer = usePlannerStore((estado) => estado.refazer);
 
@@ -164,6 +166,20 @@ export function CascoDoApp({ semanaId, aba, esquerda, direita, vista }: Props) {
         <button type="button" className="acao-barra" onClick={() => definirAjustesAbertos(true)}>
           Ajustes
         </button>
+        {sincronia.chave ? (
+          <div className={`sinc sinc--${sincronia.estado}`} title={sincronia.detalhe ?? "Sincronismo entre aparelhos"}>
+            <span className="dot" aria-hidden="true" />
+            <span className="lab">
+              {sincronia.estado === "sincronizando"
+                ? "sincronizando"
+                : sincronia.estado === "sem-rede"
+                  ? "sem rede"
+                  : sincronia.estado === "erro"
+                    ? "sincronia parada"
+                    : "sincronizado"}
+            </span>
+          </div>
+        ) : null}
         <div className={salvando ? "saved gravando" : "saved"}>
           <span className="dot" aria-hidden="true" />
           <span className="lab">{salvando ? "salvando" : "salvo"}</span>
@@ -213,6 +229,8 @@ export function CascoDoApp({ semanaId, aba, esquerda, direita, vista }: Props) {
           ))}
         </nav>
       </div>
+
+      <Sincronizador />
 
       <DialogoDeAjustes
         aberto={ajustesAbertos}

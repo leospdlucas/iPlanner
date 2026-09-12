@@ -8,6 +8,8 @@ import { mesDaSemana } from "@/lib/dominio/datas";
 import { definirAjustes, definirPerfil, garantirSemana } from "@/lib/dominio/planner";
 import type { Planner, PresetHorarios, SemanaId, Tema } from "@/lib/dominio/tipos";
 import { usePlannerStore } from "@/lib/estado/planner-store";
+import { chaveEhValida, formatarChave, gerarChave } from "@/lib/sincronia/chave";
+import { executarSincronizacao } from "@/lib/sincronia/executar";
 import { VERSAO } from "@/lib/versao";
 
 interface Props {
@@ -36,6 +38,9 @@ export function DialogoDeAjustes({ aberto, aoFechar, semanaId }: Props) {
   const entradaPlanilha = useRef<HTMLInputElement>(null);
   const entradaBackup = useRef<HTMLInputElement>(null);
   const [recado, definirRecado] = useState<string | null>(null);
+  const [chaveDigitada, definirChaveDigitada] = useState("");
+  const sincronia = usePlannerStore((estado) => estado.sincronia);
+  const definirChaveDeSincronia = usePlannerStore((estado) => estado.definirChaveDeSincronia);
 
   useEffect(() => {
     const dialogo = ref.current;
@@ -55,6 +60,50 @@ export function DialogoDeAjustes({ aberto, aoFechar, semanaId }: Props) {
     aplicar((p) => definirAjustes(p, { escala: Math.round(valor * 100) / 100 }));
   const mudarEscala = (passo: number) =>
     definirEscala(Math.min(1.8, Math.max(0.8, escala + passo)));
+
+  const descricaoDaSincronia = (() => {
+    if (!sincronia.chave) return "desligado neste aparelho";
+    switch (sincronia.estado) {
+      case "sincronizando":
+        return "sincronizando…";
+      case "sem-rede":
+        return "sem rede — vai sozinho quando voltar";
+      case "erro":
+        return `última tentativa falhou: ${sincronia.detalhe ?? "erro"}`;
+      default:
+        return sincronia.em
+          ? `sincronizado às ${new Date(sincronia.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
+          : "pronto para sincronizar";
+    }
+  })();
+
+  function ligarSincronismo() {
+    const nova = gerarChave();
+    definirChaveDeSincronia(nova);
+    void executarSincronizacao();
+    definirRecado("Sincronismo ligado. Copie a chave e use-a no outro aparelho.");
+  }
+
+  function conectarComChave() {
+    if (!chaveEhValida(chaveDigitada)) {
+      definirRecado("Essa chave não parece completa — são 32 letras e números.");
+      return;
+    }
+    definirChaveDeSincronia(formatarChave(chaveDigitada));
+    definirChaveDigitada("");
+    void executarSincronizacao();
+    definirRecado("Aparelho conectado. O planner dos dois lados será juntado.");
+  }
+
+  async function copiarChave() {
+    if (!sincronia.chave) return;
+    try {
+      await navigator.clipboard.writeText(sincronia.chave);
+      definirRecado("Chave copiada.");
+    } catch {
+      definirRecado("Não consegui copiar — selecione a chave e copie à mão.");
+    }
+  }
 
   async function exportarPlanilha() {
     const { exportarSemana, nomeDoArquivo } = await import("@/lib/planilha/exportar");
@@ -186,6 +235,71 @@ export function DialogoDeAjustes({ aberto, aoFechar, semanaId }: Props) {
             <option value="escuro">Escuro</option>
           </select>
         </label>
+
+        <div className="campo">
+          <span>Sincronizar entre aparelhos</span>
+          {sincronia.chave ? (
+            <>
+              <div className="chave-sincronia">{sincronia.chave}</div>
+              <div className="linha-botoes">
+                <button type="button" className="botao" onClick={() => void copiarChave()}>
+                  Copiar chave
+                </button>
+                <button
+                  type="button"
+                  className="botao"
+                  onClick={() => void executarSincronizacao()}
+                  disabled={sincronia.estado === "sincronizando"}
+                >
+                  Sincronizar agora
+                </button>
+                <button
+                  type="button"
+                  className="botao perigo"
+                  onClick={() => {
+                    definirChaveDeSincronia(null);
+                    definirRecado("Sincronismo desligado aqui. O planner deste aparelho continua.");
+                  }}
+                >
+                  Desligar aqui
+                </button>
+              </div>
+              <p className="nota">
+                {descricaoDaSincronia}. No outro aparelho, abra os Ajustes e cole esta chave em
+                “Conectar com uma chave”. Quem tiver a chave enxerga o planner: trate-a como
+                senha e não a mande por grupo.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="linha-botoes">
+                <button type="button" className="botao principal" onClick={ligarSincronismo}>
+                  Ligar sincronismo
+                </button>
+              </div>
+              <p className="nota">
+                Liga aqui, copia a chave e cola no outro aparelho. Os dois passam a ver o mesmo
+                planner, cada um continua funcionando offline, e o que foi escrito nos dois lados é
+                juntado — não substituído.
+              </p>
+              <label className="campo">
+                <span>Conectar com uma chave</span>
+                <input
+                  value={chaveDigitada}
+                  onChange={(e) => definirChaveDigitada(e.target.value)}
+                  placeholder="ABCD-EFGH-…"
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              </label>
+              <div className="linha-botoes">
+                <button type="button" className="botao" onClick={conectarComChave}>
+                  Conectar este aparelho
+                </button>
+              </div>
+            </>
+          )}
+        </div>
 
         <div className="campo">
           <span>Planilha</span>

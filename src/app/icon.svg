@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="iPlanner">
+  <rect width="512" height="512" rx="113" fill="#333F50"/>
+  <g fill="#ffffff">
+    <rect x="97" y="103" width="17" height="306" rx="9" opacity="0.34"/>
+    <rect x="148" y="110" width="267" height="70" rx="35"/>
+    <rect x="148" y="221" width="197" height="70" rx="35" opacity="0.72"/>
+    <rect x="148" y="332" width="241" height="70" rx="35" opacity="0.45"/>
+  </g>
+</svg>

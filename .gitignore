@@ -1,0 +1,27 @@
+# dependências
+/node_modules
+/.pnp
+.pnp.*
+
+# build
+/.next/
+/out/
+/build
+next-env.d.ts
+*.tsbuildinfo
+
+# ambiente
+.env*
+!.env.example
+
+# sistema
+.DS_Store
+Thumbs.db
+
+# planilhas pessoais (dados reais do usuário não vão para o repositório)
+*.xlsx
+*.xlsm
+
+# rascunhos locais
+/rascunho/
+/.claude/

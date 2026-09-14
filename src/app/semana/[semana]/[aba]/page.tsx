@@ -72,7 +72,8 @@ export default function PaginaDaSemana() {
       semanaId={semanaId}
       aba={aba}
       vista={vista}
-      esquerda={<PlanejamentoDoDia data={data} vista={vista} aoTrocarVista={definirVista} />}
+      aoTrocarVista={definirVista}
+      esquerda={<PlanejamentoDoDia data={data} vista={vista} />}
       direita={<DiarioDoDia data={data} />}
     />
   );

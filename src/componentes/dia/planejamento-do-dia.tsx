@@ -79,11 +79,11 @@ type Gesto =
 
 interface Props {
   data: DataISO;
+  /** No celular, só uma coluna aparece por vez; é ela que recebe o toque. */
   vista: Vista;
-  aoTrocarVista: (vista: Vista) => void;
 }
 
-export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
+export function PlanejamentoDoDia({ data, vista }: Props) {
   const planner = usePlanner();
   const aplicar = useAplicar();
   const faixas = useFaixas();
@@ -486,20 +486,6 @@ export function PlanejamentoDoDia({ data, vista, aoTrocarVista }: Props) {
           <div className="eyebrow">Dia:</div>
           <div className="date">{formatarDataBR(data)}</div>
         </div>
-      </div>
-
-      <div className="seg" role="tablist" aria-label="O que mostrar">
-        {(["diario", "alternativo", "notas"] as Vista[]).map((chave) => (
-          <button
-            key={chave}
-            role="tab"
-            type="button"
-            aria-selected={vista === chave}
-            onClick={() => aoTrocarVista(chave)}
-          >
-            {chave === "diario" ? "Diário" : chave === "alternativo" ? "Alternativo" : "Anotações"}
-          </button>
-        ))}
       </div>
 
       <div className="bandrow">

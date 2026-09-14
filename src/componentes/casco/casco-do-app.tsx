@@ -27,7 +27,9 @@ interface Props {
   aba: string;
   esquerda: ReactNode;
   direita?: ReactNode;
+  /** Só as páginas de dia têm as três vistas do celular. */
   vista?: Vista;
+  aoTrocarVista?: (vista: Vista) => void;
 }
 
 function horaCurta(quando: number): string {
@@ -41,7 +43,13 @@ function horaCurta(quando: number): string {
  * régua rolável no celular). A ordem é a mesma do arquivo: Metas, Segunda a
  * Domingo — e o Panorama, que a planilha não tinha, entra por último.
  */
-export function CascoDoApp({ semanaId, aba, esquerda, direita, vista }: Props) {
+const ROTULOS_DE_VISTA: Record<Vista, string> = {
+  diario: "Diário",
+  alternativo: "Alternativo",
+  notas: "Anotações",
+};
+
+export function CascoDoApp({ semanaId, aba, esquerda, direita, vista, aoTrocarVista }: Props) {
   const router = useRouter();
   const [ajustesAbertos, definirAjustesAbertos] = useState(false);
   const regua = useRef<HTMLElement>(null);
@@ -129,7 +137,7 @@ export function CascoDoApp({ semanaId, aba, esquerda, direita, vista }: Props) {
   const nome = planner.perfil.nome.trim();
 
   return (
-    <div className="app" data-vista={vista ?? "diario"}>
+    <div className="app" data-vista={aoTrocarVista ? vista : undefined}>
       <header className="appbar">
         <button
           type="button"
@@ -199,6 +207,22 @@ export function CascoDoApp({ semanaId, aba, esquerda, direita, vista }: Props) {
           </Link>
         ))}
       </nav>
+
+      {aoTrocarVista ? (
+        <div className="seg" role="tablist" aria-label="O que mostrar">
+          {(Object.keys(ROTULOS_DE_VISTA) as Vista[]).map((chave) => (
+            <button
+              key={chave}
+              type="button"
+              role="tab"
+              aria-selected={vista === chave}
+              onClick={() => aoTrocarVista(chave)}
+            >
+              {ROTULOS_DE_VISTA[chave]}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <div className={direita ? "spread" : "spread solo"}>
         <section className={direita ? "page page--left" : "page page--solo page--rolavel"}>

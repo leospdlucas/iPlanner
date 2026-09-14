@@ -13,7 +13,7 @@
  * também o que nomeia o cache do service worker, já que o registro pede
  * /sw.js?v=<VERSAO>.
  */
-export const VERSAO = "1.1.0";
+export const VERSAO = "1.1.1";
 
 /** [major, minor, patch] ou null se o texto não for uma versão válida. */
 export function analisarVersao(versao: string): [number, number, number] | null {

@@ -47,6 +47,20 @@ export interface Bloco {
   /** Preenchido quando o estado é "nao-feito": vira linha no diário. */
   motivo?: string;
   tinta?: Tinta;
+  /**
+   * Este bloco é uma ocorrência de uma recorrência (id `${recorrencia}@${data}`).
+   * Gravado, ele guarda o que é só daquele dia: o estado e o motivo, sempre, e
+   * os campos que a pessoa mudou só ali (`sobrescreve`). O resto continua
+   * vindo da série — mudar a série depois ainda chega a este dia.
+   */
+  recorrenciaId?: string;
+  sobrescreve?: { horario?: true; texto?: true; tinta?: true };
+}
+
+/** "Neste dia, não": uma ocorrência pulada. Nunca é apagado, só desligado. */
+export interface Pulo {
+  ativo: boolean;
+  em?: Carimbo;
 }
 
 export interface Dia {
@@ -55,12 +69,60 @@ export interface Dia {
   /** "Anotações / Diário" — texto livre com quebras de linha. */
   diario: string;
   diarioAtualizadoEm?: Carimbo;
+  /** Um nome para o dia ("batismo do Pedro"), escrito por quem planeja. "" = sem título. */
+  titulo?: string;
+  tituloAtualizadoEm?: Carimbo;
   /** A rotina do dia da semana já foi aplicada aqui? Evita reaplicar. */
   rotinaAplicada?: boolean;
+  /** Ocorrências de recorrências puladas neste dia, por id da recorrência. */
+  pulos?: Record<string, Pulo>;
   /**
    * Lápides: id do bloco apagado → quando. Sem isso, o outro aparelho, que
    * ainda tem o bloco, o ressuscitaria na próxima sincronização.
    */
+  removidos?: Record<string, Carimbo>;
+}
+
+/* ------------------------------------------------------------ recorrência */
+
+export type OrdemNoMes = 1 | 2 | 3 | 4 | -1;
+
+export type RegraDeRepeticao =
+  /** Um compromisso de um dia só (a porta para compartilhar um evento avulso). */
+  | { tipo: "unica" }
+  | { tipo: "diaria"; intervalo: number }
+  | { tipo: "semanal"; intervalo: number; dias: DiaDaSemanaISO[] }
+  | { tipo: "mensal"; intervalo: number; modo: "dia"; dia: number }
+  | { tipo: "mensal"; intervalo: number; modo: "posicao"; ordem: OrdemNoMes; diaDaSemana: DiaDaSemanaISO };
+
+/**
+ * Como a série é a partir de `desde` — até a véspera da próxima versão. Editar
+ * "deste dia em diante" acrescenta uma versão; o passado não muda.
+ */
+export interface VersaoDaRecorrencia {
+  /** Igual a `desde`: a versão é identificada pela data em que começa. */
+  id: DataISO;
+  desde: DataISO;
+  atualizadoEm?: Carimbo;
+  faixa: Faixa;
+  inicio: Minutos;
+  fim: Minutos;
+  texto: string;
+  tinta?: Tinta;
+  regra: RegraDeRepeticao;
+}
+
+/** Um compromisso que se repete ("Igreja", todo domingo às 10h). */
+export interface Recorrencia {
+  id: string;
+  versoes: VersaoDaRecorrencia[];
+  /** Último dia (inclusive). Ausente ou null = sem fim. */
+  ate?: DataISO | null;
+  ateAtualizadoEm?: Carimbo;
+  /** Apagada sem nunca ter acontecido. Não expira como as lápides. */
+  apagada?: boolean;
+  apagadaAtualizadoEm?: Carimbo;
+  /** Lápides das versões descartadas (desde → quando). */
   removidos?: Record<string, Carimbo>;
 }
 
@@ -94,6 +156,12 @@ export interface Adiado {
   blocoRef?: { data: DataISO; blocoId: string };
   /** Veio herdado da semana anterior. */
   herdadoDe?: SemanaId;
+  /**
+   * O id da pendência original, carregado por todas as heranças. É o que faz
+   * dois aparelhos criarem a MESMA pendência herdada mesmo que um deles tenha
+   * pulado uma semana no caminho.
+   */
+  origemId?: string;
   atualizadoEm?: Carimbo;
 }
 
@@ -129,6 +197,9 @@ export interface Semana {
   dias: Record<DataISO, Dia>;
   cabecalhoAtualizadoEm?: Carimbo;
   metaSemanalAtualizadoEm?: Carimbo;
+  /** "Avaliação da semana": escrita depois de reler os sete dias no Diário. */
+  avaliacao?: string;
+  avaliacaoAtualizadoEm?: Carimbo;
   /** Lápides das listas da semana (compromissos, metas, adiados, tarefas). */
   removidos?: Record<string, Carimbo>;
 }
@@ -166,13 +237,25 @@ export interface Perfil {
 }
 
 export interface Planner {
-  versaoEsquema: 1;
+  /**
+   * 1: até o 1.1.x. 2: título do dia, avaliação, recorrências e dia de 24h. O
+   * servidor recusa gravar um planner de esquema mais velho do que o guardado.
+   */
+  versaoEsquema: number;
   perfil: Perfil;
   ajustes: Ajustes;
   rotina: Record<DiaDaSemanaISO, BlocoRotina[]>;
   /** Metas mensais digitadas, por mês. */
   metasMensais: Record<MesId, MetasContagem>;
   semanas: Record<SemanaId, Semana>;
+  /** Compromissos que se repetem. As ocorrências não são gravadas: são calculadas por dia. */
+  recorrencias?: Recorrencia[];
+  /**
+   * A semana mais recente que já foi relida no Diário. É o que apaga a ponta da
+   * fita na divisória — em todos os aparelhos, porque na junção vence a maior
+   * (e por isso reler não se desfaz).
+   */
+  diarioRelidoAte?: SemanaId;
   /** Carimbos do que não é lista: perfil, ajustes, rotina e metas mensais. */
   carimbos?: {
     perfil?: Carimbo;

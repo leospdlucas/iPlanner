@@ -10,12 +10,14 @@ import {
   ABREVIACOES_DIAS,
   SLUGS_DIAS,
   dataDoSlug,
-  hojeISO,
+  diaEmCurso,
   intervaloDaSemana,
   semanaIdDe,
   slugDoDia,
   somarSemanas,
 } from "@/lib/dominio/datas";
+import { useDiaEmCurso } from "@/ganchos/planner";
+import { semanaParaReler } from "@/lib/dominio/diario";
 import type { SemanaId } from "@/lib/dominio/tipos";
 import { usePlannerStore } from "@/lib/estado/planner-store";
 
@@ -23,7 +25,7 @@ export type Vista = "diario" | "alternativo" | "notas";
 
 interface Props {
   semanaId: SemanaId;
-  /** "metas", o slug do dia, ou "panorama". */
+  /** "metas", o slug do dia, "panorama" ou "diario". */
   aba: string;
   esquerda: ReactNode;
   direita?: ReactNode;
@@ -41,12 +43,14 @@ function horaCurta(quando: number): string {
  *
  * As abas da planilha viraram divisórias de caderno na borda direita (e uma
  * régua rolável no celular). A ordem é a mesma do arquivo: Metas, Segunda a
- * Domingo — e o Panorama, que a planilha não tinha, entra por último.
+ * Domingo — e o Panorama e o Diário, que a planilha não tinha, entram por último.
  */
+// As chaves continuam as de antes (o CSS depende delas); só o rótulo muda.
+// "Diário" sozinho era a coluna Planejamento Diário e colidia com o diário do dia.
 const ROTULOS_DE_VISTA: Record<Vista, string> = {
-  diario: "Diário",
-  alternativo: "Alternativo",
-  notas: "Anotações",
+  diario: "Plano",
+  alternativo: "Plano B",
+  notas: "Diário",
 };
 
 export function CascoDoApp({ semanaId, aba, esquerda, direita, vista, aoTrocarVista }: Props) {
@@ -61,8 +65,8 @@ export function CascoDoApp({ semanaId, aba, esquerda, direita, vista, aoTrocarVi
   const desfazer = usePlannerStore((estado) => estado.desfazer);
   const refazer = usePlannerStore((estado) => estado.refazer);
 
-  const hoje = hojeISO();
-  const semanaDeHoje = semanaIdDe(hoje);
+  const hoje = useDiaEmCurso();
+  const paraReler = hoje ? semanaParaReler(planner, hoje) : null;
 
   useEffect(() => {
     const raiz = document.documentElement;
@@ -111,15 +115,25 @@ export function CascoDoApp({ semanaId, aba, esquerda, direita, vista, aoTrocarVi
       } else if (evento.key === "]" && indiceAtual >= 0 && indiceAtual < SLUGS_DIAS.length - 1) {
         router.push(`/semana/${semanaId}/${SLUGS_DIAS[indiceAtual + 1]}`);
       } else if (evento.key.toLowerCase() === "h") {
-        router.push(`/semana/${semanaDeHoje}/${slugDoDia(hoje)}`);
+        // Na hora da tecla, não na hora do desenho: às 04h o dia vira.
+        const agora = diaEmCurso();
+        router.push(`/semana/${semanaIdDe(agora)}/${slugDoDia(agora)}`);
       }
     }
 
     window.addEventListener("keydown", aoTeclar);
     return () => window.removeEventListener("keydown", aoTeclar);
-  }, [aba, desfazer, hoje, refazer, router, semanaDeHoje, semanaId]);
+  }, [aba, desfazer, refazer, router, semanaId]);
 
-  const abas = [
+  const abas: {
+    chave: string;
+    rotulo: string;
+    numero: string;
+    largo: boolean;
+    hoje: boolean;
+    href?: string;
+    fita?: boolean;
+  }[] = [
     { chave: "metas", rotulo: "Metas", numero: "", largo: true, hoje: false },
     ...SLUGS_DIAS.map((slug) => {
       const data = dataDoSlug(semanaId, slug);
@@ -132,6 +146,15 @@ export function CascoDoApp({ semanaId, aba, esquerda, direita, vista, aoTrocarVi
       };
     }),
     { chave: "panorama", rotulo: "Panorama", numero: "", largo: true, hoje: false },
+    {
+      chave: "diario",
+      rotulo: "Diário",
+      numero: "",
+      largo: true,
+      hoje: false,
+      // Com a fita, a divisória leva direto à semana que espera releitura.
+      ...(paraReler && aba !== "diario" ? { href: `/semana/${paraReler}/diario#semana`, fita: true } : {}),
+    },
   ];
 
   const nome = planner.perfil.nome.trim();
@@ -142,7 +165,10 @@ export function CascoDoApp({ semanaId, aba, esquerda, direita, vista, aoTrocarVi
         <button
           type="button"
           className="brand"
-          onClick={() => router.push(`/semana/${semanaDeHoje}/${slugDoDia(hoje)}`)}
+          onClick={() => {
+            const agora = diaEmCurso();
+            router.push(`/semana/${semanaIdDe(agora)}/${slugDoDia(agora)}`);
+          }}
           title="Ir para hoje"
         >
           <i>i</i>Planner
@@ -166,7 +192,7 @@ export function CascoDoApp({ semanaId, aba, esquerda, direita, vista, aoTrocarVi
           >
             ›
           </Link>
-          <Link className="hoje" href={`/semana/${semanaDeHoje}/${slugDoDia(hoje)}`}>
+          <Link className="hoje" href={hoje ? `/semana/${semanaIdDe(hoje)}/${slugDoDia(hoje)}` : "/"}>
             Hoje
           </Link>
         </nav>
@@ -199,8 +225,9 @@ export function CascoDoApp({ semanaId, aba, esquerda, direita, vista, aoTrocarVi
         {abas.map((item) => (
           <Link
             key={item.chave}
-            className={`mtab${item.chave === aba ? " is-active" : ""}`}
-            href={`/semana/${semanaId}/${item.chave}`}
+            className={`mtab${item.chave === aba ? " is-active" : ""}${item.fita ? " tem-fita" : ""}`}
+            href={item.href ?? `/semana/${semanaId}/${item.chave}`}
+            title={item.fita ? "Há uma semana pronta para reler" : undefined}
           >
             <span className="d">{item.rotulo}</span>
             <span className="n">{item.numero || "·"}</span>
@@ -242,10 +269,12 @@ export function CascoDoApp({ semanaId, aba, esquerda, direita, vista, aoTrocarVi
                 item.largo ? "is-wide" : "",
                 item.chave === aba ? "is-active" : "",
                 item.hoje ? "is-hoje" : "",
+                item.fita ? "tem-fita" : "",
               ]
                 .filter(Boolean)
                 .join(" ")}
-              href={`/semana/${semanaId}/${item.chave}`}
+              href={item.href ?? `/semana/${semanaId}/${item.chave}`}
+              title={item.fita ? "Há uma semana pronta para reler" : undefined}
             >
               <span className="d">{item.rotulo}</span>
               {item.numero ? <span className="n">{item.numero}</span> : null}

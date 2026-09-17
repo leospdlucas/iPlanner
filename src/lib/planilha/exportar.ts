@@ -22,12 +22,12 @@ import {
   ABREVIACOES_DIAS,
   deISO,
 } from "@/lib/dominio/datas";
-import { FAIXAS_PLANILHA, indiceDeFim, indiceDeInicio } from "@/lib/dominio/horarios";
-import { blocosDaFaixa } from "@/lib/dominio/blocos";
+import { FAIXAS_DA_PLANILHA_ORIGINAL, FIM_DO_DIA, VIRADA_DO_DIA, rotuloDeMinutos } from "@/lib/dominio/horarios";
 import { indicadoresDaSemana } from "@/lib/dominio/indicadores";
 import { criarDia, criarSemana } from "@/lib/dominio/planner";
+import { blocosDoDia } from "@/lib/dominio/recorrencias";
 import { linhasDeTarefas } from "@/lib/dominio/tarefas";
-import type { Bloco, DataISO, Dia, Planner, Semana, SemanaId } from "@/lib/dominio/tipos";
+import type { Bloco, DataISO, Planner, Semana, SemanaId } from "@/lib/dominio/tipos";
 import {
   ABAS_DOS_DIAS,
   ABA_METAS,
@@ -140,21 +140,67 @@ function tamanhoDoBloco(quantidadeDeFaixas: number, texto: string): number {
   return quantidadeDeFaixas >= 8 && texto.length <= 18 ? 22 : 11;
 }
 
+export interface LinhaDeHorario {
+  inicio: number;
+  fim: number;
+  rotulo: string;
+}
+
+/**
+ * As linhas de horário da aba de um dia.
+ *
+ * A base são as 30 linhas do arquivo original. Entram linhas a mais só quando
+ * o dia precisa: a madrugada (1h, 2h, 3h) e o começo da manhã (4h, 5h, 6h)
+ * quando há bloco nessas horas, e uma divisão a mais quando um bloco começa ou
+ * termina no meio de uma linha (um bloco das 7:30, por exemplo). Sem essa
+ * divisão, dois blocos que começassem na mesma linha disputariam a célula — e
+ * um deles sumia na ida e volta.
+ */
+export function linhasDaAbaDoDia(blocos: Bloco[]): LinhaDeHorario[] {
+  const bordas = new Set<number>(FAIXAS_DA_PLANILHA_ORIGINAL.map((f) => f.inicio));
+  bordas.add(FAIXAS_DA_PLANILHA_ORIGINAL[FAIXAS_DA_PLANILHA_ORIGINAL.length - 1]!.fim);
+
+  const cedo = FAIXAS_DA_PLANILHA_ORIGINAL[0]!.inicio;
+  const tarde = FAIXAS_DA_PLANILHA_ORIGINAL[FAIXAS_DA_PLANILHA_ORIGINAL.length - 1]!.fim;
+
+  for (const bloco of blocos) {
+    const inicio = Math.max(VIRADA_DO_DIA, Math.min(FIM_DO_DIA, bloco.inicio));
+    const fim = Math.max(VIRADA_DO_DIA, Math.min(FIM_DO_DIA, bloco.fim));
+    if (fim <= inicio) continue;
+    bordas.add(inicio);
+    bordas.add(fim);
+    if (inicio < cedo) for (let m = VIRADA_DO_DIA; m <= cedo; m += 60) bordas.add(m);
+    if (fim > tarde) for (let m = tarde; m <= FIM_DO_DIA; m += 60) bordas.add(m);
+  }
+
+  const ordenadas = [...bordas].sort((a, b) => a - b);
+  const linhas: LinhaDeHorario[] = [];
+  for (let i = 0; i < ordenadas.length - 1; i += 1) {
+    const inicio = ordenadas[i]!;
+    linhas.push({ inicio, fim: ordenadas[i + 1]!, rotulo: rotuloDeMinutos(inicio) });
+  }
+  return linhas;
+}
+
 function preencherFaixaDeBlocos(
   ws: Worksheet,
-  dia: Dia,
+  blocosDoDia: Bloco[],
+  linhas: LinhaDeHorario[],
   faixa: "diario" | "alternativo",
 ): void {
   const colunas = DIA.faixas[faixa];
-  const blocos = blocosDaFaixa(dia, faixa);
-  let linha = DIA.primeiraLinhaDeHorario;
+  const blocos = blocosDoDia.filter((b) => b.faixa === faixa).sort((a, b) => a.inicio - b.inicio);
+  let indice = 0;
 
-  while (linha <= DIA.ultimaLinhaDeHorario) {
-    const indice = linha - DIA.primeiraLinhaDeHorario;
-    const bloco = blocos.find((b) => indiceDeInicio(FAIXAS_PLANILHA, b.inicio) === indice);
+  while (indice < linhas.length) {
+    const linha = DIA.primeiraLinhaDeHorario + indice;
+    const inicio = linhas[indice]!.inicio;
+    const bloco = blocos.find((b) => Math.max(VIRADA_DO_DIA, b.inicio) === inicio);
 
     if (bloco) {
-      const ultimoIndice = indiceDeFim(FAIXAS_PLANILHA, bloco.fim);
+      const fim = Math.min(FIM_DO_DIA, bloco.fim);
+      let ultimoIndice = linhas.findIndex((l) => l.fim === fim);
+      if (ultimoIndice < indice) ultimoIndice = indice;
       const linhaFinal = DIA.primeiraLinhaDeHorario + ultimoIndice;
       const quantidade = ultimoIndice - indice + 1;
       mesclar(ws, [linha, colunas.inicio], [linhaFinal, colunas.fim]);
@@ -167,10 +213,10 @@ function preencherFaixaDeBlocos(
         italico: bloco.estado === "adiado",
         quebrar: true,
       });
-      linha = linhaFinal + 1;
+      indice = ultimoIndice + 1;
     } else {
       mesclar(ws, [linha, colunas.inicio], [linha, colunas.fim]);
-      linha += 1;
+      indice += 1;
     }
   }
 }
@@ -181,9 +227,16 @@ function textoDoBloco(bloco: Bloco): string {
   return bloco.texto;
 }
 
-function montarAbaDoDia(ws: Worksheet, semana: Semana, data: DataISO): void {
+function montarAbaDoDia(ws: Worksheet, planner: Planner, semana: Semana, data: DataISO): void {
+  const dia = semana.dias[data] ?? criarDia(data);
+  // O dia como a pessoa o vê: os compromissos que se repetem saem na planilha.
+  const blocos = blocosDoDia(planner, data);
+  const linhas = linhasDaAbaDoDia(blocos);
+  const ultimaLinhaDeHorario = DIA.primeiraLinhaDeHorario + linhas.length - 1;
+  const ultimaLinha = ultimaLinhaDeHorario + 1;
+
   ws.views = [{ showGridLines: false, zoomScale: 80 }];
-  // fitToPage: sem isso a última faixa (00h) escorrega para uma segunda folha.
+  // fitToPage: sem isso a última faixa escorrega para uma segunda folha.
   ws.pageSetup = {
     orientation: "landscape",
     paperSize: 9,
@@ -193,17 +246,18 @@ function montarAbaDoDia(ws: Worksheet, semana: Semana, data: DataISO): void {
     margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 },
   };
   definirLarguras(ws, LARGURAS_DIA);
-  for (let linha = 2; linha <= DIA.ultimaLinhaDeHorario; linha += 1) ws.getRow(linha).height = 15;
+  for (let linha = 2; linha <= ultimaLinhaDeHorario; linha += 1) ws.getRow(linha).height = 15;
 
-  molduraEscura(ws, DIA.ultimaLinha, DIA.ultimaColuna, DIA.colunasDaMoldura);
+  molduraEscura(ws, ultimaLinha, DIA.ultimaColuna, DIA.colunasDaMoldura);
 
   // Painel esquerdo: horários, planejamento diário e alternativo.
-  grade(ws, [2, 2], [DIA.ultimaLinhaDeHorario, 11], { papel: true });
+  grade(ws, [2, 2], [ultimaLinhaDeHorario, 11], { papel: true });
 
   mesclar(ws, [2, 2], [2, 7]);
   celula(ws, 2, 2, { texto: `Mês: ${nomeDoMes(mesDaData(data)).toUpperCase()}`, papel: true });
   mesclar(ws, [2, 8], [2, 11]);
-  celula(ws, 2, 8, { texto: `Dia: ${formatarDataBR(data)}`, papel: true });
+  const titulo = (dia.titulo ?? "").trim();
+  celula(ws, 2, 8, { texto: `Dia: ${formatarDataBR(data)}${titulo ? ` — ${titulo}` : ""}`, papel: true });
 
   celula(ws, DIA.linhaBandas, 2, { faixa: true });
   mesclar(ws, [DIA.linhaBandas, 3], [DIA.linhaBandas, 7]);
@@ -211,28 +265,33 @@ function montarAbaDoDia(ws: Worksheet, semana: Semana, data: DataISO): void {
   mesclar(ws, [DIA.linhaBandas, 8], [DIA.linhaBandas, 11]);
   celula(ws, DIA.linhaBandas, 8, { texto: ROTULOS.planejamentoAlternativo, faixa: true });
 
-  FAIXAS_PLANILHA.forEach((faixa, indice) => {
+  linhas.forEach((faixa, indice) => {
     celula(ws, DIA.primeiraLinhaDeHorario + indice, DIA.colunasDaMoldura[0] + 1, {
       texto: faixa.rotulo,
       papel: true,
     });
   });
 
-  const dia = semana.dias[data] ?? criarDia(data);
-  preencherFaixaDeBlocos(ws, dia, "diario");
-  preencherFaixaDeBlocos(ws, dia, "alternativo");
+  preencherFaixaDeBlocos(ws, blocos, linhas, "diario");
+  preencherFaixaDeBlocos(ws, blocos, linhas, "alternativo");
 
-  // Painel direito: anotações / diário.
-  grade(ws, [2, DIA.diario.coluna], [DIA.diario.ultimaLinha, DIA.diario.colunaFim], { papel: true });
+  // Painel direito: anotações / diário — uma linha por linha da aba. O que não
+  // couber vai todo para a última célula, com quebra: nada é cortado.
+  grade(ws, [2, DIA.diario.coluna], [ultimaLinhaDeHorario, DIA.diario.colunaFim], { papel: true });
   mesclar(ws, [2, DIA.diario.coluna], [2, DIA.diario.colunaFim]);
   celula(ws, 2, DIA.diario.coluna, { texto: ROTULOS.diario, faixa: true, alinhamento: "center" });
 
   const linhasDoDiario = dia.diario.split("\n");
-  for (let linha = DIA.diario.primeiraLinha; linha <= DIA.diario.ultimaLinha; linha += 1) {
+  const cabem = ultimaLinhaDeHorario - DIA.diario.primeiraLinha + 1;
+  for (let linha = DIA.diario.primeiraLinha; linha <= ultimaLinhaDeHorario; linha += 1) {
+    const posicao = linha - DIA.diario.primeiraLinha;
+    const ultima = posicao === cabem - 1;
+    const texto = ultima ? linhasDoDiario.slice(posicao).join("\n") : (linhasDoDiario[posicao] ?? "");
     mesclar(ws, [linha, DIA.diario.coluna], [linha, DIA.diario.colunaFim]);
     celula(ws, linha, DIA.diario.coluna, {
-      texto: linhasDoDiario[linha - DIA.diario.primeiraLinha] ?? "",
+      texto,
       papel: true,
+      ...(ultima && linhasDoDiario.length > cabem ? { quebrar: true } : {}),
     });
   }
 }
@@ -438,7 +497,7 @@ export async function exportarSemana(planner: Planner, semanaId: SemanaId): Prom
 
   montarAbaDeMetas(livro.addWorksheet(ABA_METAS), planner, semana, semanaId);
   diasDaSemana(semanaId).forEach((data, indice) => {
-    montarAbaDoDia(livro.addWorksheet(ABAS_DOS_DIAS[indice]!), semana, data);
+    montarAbaDoDia(livro.addWorksheet(ABAS_DOS_DIAS[indice]!), planner, semana, data);
   });
 
   return (await livro.xlsx.writeBuffer()) as ArrayBuffer;

@@ -8,7 +8,8 @@
 
 import { usePlannerStore } from "@/lib/estado/planner-store";
 import { impressaoDaChave } from "./chave";
-import { guardarVersao, sincronizar } from "./cliente";
+import { AppDesatualizado, sincronizar } from "./cliente";
+import { mesclarPlanners } from "./mesclar";
 
 let emAndamento: Promise<void> | null = null;
 
@@ -28,14 +29,25 @@ export function executarSincronizacao(): Promise<void> {
     marcarSincronia({ estado: "sincronizando" });
     try {
       const impressao = await impressaoDaChave(chave);
-      const resultado = await sincronizar(usePlannerStore.getState().planner, impressao);
-      guardarVersao(resultado.versao);
-      if (resultado.mudouAqui) aplicarRemoto(resultado.planner);
+      const base = usePlannerStore.getState().planner;
+      const resultado = await sincronizar(base, impressao);
+      if (resultado.mudouAqui) {
+        // A rodada leva algumas centenas de milissegundos. O que a pessoa digitou
+        // nesse meio-tempo não pode ser trocado pelo que veio do servidor: junta
+        // de novo — as letras novas têm carimbo mais novo e vencem.
+        const atual = usePlannerStore.getState().planner;
+        aplicarRemoto(atual === base ? resultado.planner : mesclarPlanners(atual, resultado.planner));
+      }
       marcarSincronia({ estado: "ociosa", em: Date.now(), detalhe: undefined });
     } catch (erro) {
       marcarSincronia({
         estado: "erro",
-        detalhe: erro instanceof Error ? erro.message : "não deu para sincronizar",
+        detalhe:
+          erro instanceof AppDesatualizado
+            ? erro.message
+            : erro instanceof Error
+              ? erro.message
+              : "não deu para sincronizar",
       });
     } finally {
       emAndamento = null;

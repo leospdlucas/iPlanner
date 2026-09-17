@@ -2,16 +2,16 @@
 
 import Link from "next/link";
 
-import { useFaixas, usePlanner } from "@/ganchos/planner";
+import { useDiaEmCurso, useFaixas, usePlanner } from "@/ganchos/planner";
 import {
   ABREVIACOES_DIAS,
   diasDaSemana,
-  hojeISO,
   intervaloDaSemana,
   slugDoDia,
 } from "@/lib/dominio/datas";
 import { indiceDeInicio, quantidadeDeFaixas } from "@/lib/dominio/horarios";
 import { pegarSemana } from "@/lib/dominio/planner";
+import { blocosDoDia } from "@/lib/dominio/recorrencias";
 import type { SemanaId, Tinta } from "@/lib/dominio/tipos";
 
 const CLASSE_DE_TINTA: Record<Tinta, string> = {
@@ -31,13 +31,14 @@ export function PanoramaDaSemana({ semanaId }: { semanaId: SemanaId }) {
   const planner = usePlanner();
   const faixas = useFaixas();
   const semana = pegarSemana(planner, semanaId);
-  const hoje = hojeISO();
+  const hoje = useDiaEmCurso();
   const dias = diasDaSemana(semanaId);
+  // Os compromissos que se repetem também contam: eles não estão gravados no dia.
+  const blocosPorDia = Object.fromEntries(dias.map((data) => [data, blocosDoDia(planner, data)]));
 
-  const totalBlocos = dias.reduce((soma, data) => soma + (semana?.dias[data]?.blocos.length ?? 0), 0);
+  const totalBlocos = dias.reduce((soma, data) => soma + (blocosPorDia[data]?.length ?? 0), 0);
   const feitos = dias.reduce(
-    (soma, data) =>
-      soma + (semana?.dias[data]?.blocos.filter((b) => b.estado === "feito").length ?? 0),
+    (soma, data) => soma + (blocosPorDia[data]?.filter((b) => b.estado === "feito").length ?? 0),
     0,
   );
 
@@ -83,10 +84,9 @@ export function PanoramaDaSemana({ semanaId }: { semanaId: SemanaId }) {
         </div>
 
         {dias.map((data) => {
-          const dia = semana?.dias[data];
           return (
             <div key={data} className={`coluna${data === hoje ? " hoje" : ""}`}>
-              {(dia?.blocos ?? []).map((bloco) => {
+              {(blocosPorDia[data] ?? []).map((bloco) => {
                 const primeiro = indiceDeInicio(faixas, bloco.inicio);
                 const quantidade = quantidadeDeFaixas(faixas, bloco.inicio, bloco.fim);
                 return (

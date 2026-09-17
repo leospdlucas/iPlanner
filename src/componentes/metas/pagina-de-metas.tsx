@@ -1,17 +1,19 @@
 "use client";
 
 import { getISOWeek } from "date-fns";
+import Link from "next/link";
 
-import { useAplicar, usePlanner } from "@/ganchos/planner";
+import { useAplicar, useDiaEmCurso, usePlanner } from "@/ganchos/planner";
 import {
   deISO,
-  hojeISO,
   intervaloCurtoDaSemana,
+  intervaloDaSemana,
   mesDaSemana,
   nomeDoMes,
   nomeDoMesComAno,
   semanasDoMes,
 } from "@/lib/dominio/datas";
+import { semanaParaReler } from "@/lib/dominio/diario";
 import { definirMetaMensal, definirMetaSemanal, indicadoresDaSemana, progresso } from "@/lib/dominio/indicadores";
 import {
   adicionarAdiado,
@@ -57,7 +59,10 @@ export function PaginaDeMetas({ semanaId }: { semanaId: SemanaId }) {
   const aplicar = useAplicar();
   const semana = pegarSemana(planner, semanaId);
   const indicadores = indicadoresDaSemana(planner, semanaId);
-  const hoje = hojeISO();
+  // O prazo vence no fim do dia do planner (04h), como a grade.
+  const hojeNoAparelho = useDiaEmCurso();
+  const hoje = hojeNoAparelho ?? "";
+  const paraReler = hojeNoAparelho ? semanaParaReler(planner, hojeNoAparelho) : null;
 
   const mesId = mesDaSemana(semanaId);
   const semanasDoMesAtual = semanasDoMes(mesId);
@@ -92,6 +97,13 @@ export function PaginaDeMetas({ semanaId }: { semanaId: SemanaId }) {
           </div>
         </div>
       </div>
+
+      {paraReler && paraReler < semanaId ? (
+        // A semana recomeça em Metas: é aqui que o método pede para olhar a anterior.
+        <Link className="aviso-releitura" href={`/semana/${paraReler}/diario#semana`}>
+          A semana de {intervaloDaSemana(paraReler)} está pronta para reler ›
+        </Link>
+      ) : null}
 
       <div className="periodo">
         <div>

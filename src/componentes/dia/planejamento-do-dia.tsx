@@ -17,8 +17,8 @@ import {
 import {
   SLUGS_DIAS,
   dataDoSlug,
+  diaEmCurso,
   formatarDataBR,
-  hojeISO,
   nomeDoDiaDaSemana,
   nomeDoMes,
   mesDaData,
@@ -27,6 +27,7 @@ import {
 } from "@/lib/dominio/datas";
 import {
   MINUTOS_POR_DIA,
+  VIRADA_DO_DIA,
   indiceDeFim,
   indiceDeInicio,
   quantidadeDeFaixas,
@@ -38,10 +39,13 @@ import {
   copiarDia,
   limparDia,
   marcarEstadoDoBloco,
-  pegarDia,
   salvarDiaComoRotina,
 } from "@/lib/dominio/planner";
-import type { Bloco, DataISO, EstadoBloco, Faixa, Tinta } from "@/lib/dominio/tipos";
+import { atualizarDiaEfetivo, diaEfetivo, voltarAoPadrao } from "@/lib/dominio/recorrencias";
+import type { Bloco, DataISO, Dia, EstadoBloco, Faixa, Tinta } from "@/lib/dominio/tipos";
+import { usePlannerStore } from "@/lib/estado/planner-store";
+import { DialogoDeRepeticao } from "./dialogo-de-repeticao";
+import { TituloDoDia } from "./titulo-do-dia";
 
 const TINTAS: { chave: Tinta; classe: string; rotulo: string }[] = [
   { chave: "trabalho", classe: "azul", rotulo: "Trabalho" },
@@ -77,6 +81,8 @@ type Gesto =
   | { tipo: "redim"; id: string; borda: "inicio" | "fim" }
   | null;
 
+let jaRolouNoCelular = false;
+
 interface Props {
   data: DataISO;
   /** No celular, só uma coluna aparece por vez; é ela que recebe o toque. */
@@ -86,12 +92,24 @@ interface Props {
 export function PlanejamentoDoDia({ data, vista }: Props) {
   const planner = usePlanner();
   const aplicar = useAplicar();
+  const desfazer = usePlannerStore((estado) => estado.desfazer);
   const faixas = useFaixas();
-  const dia = pegarDia(planner, data);
-  const blocos = useMemo(() => dia?.blocos ?? [], [dia]);
+  // O dia como a pessoa o vê: blocos gravados mais os compromissos que se repetem.
+  const efetivo = useMemo(() => diaEfetivo(planner, data), [planner, data]);
+  const dia = efetivo.dia;
+  const blocos = dia.blocos;
+
+  /** Toda edição de bloco passa pelo dia efetivo: numa ocorrência, grava só este dia. */
+  const editarDia = useCallback(
+    (transformar: (dia: Dia) => Dia, opcoes?: Parameters<typeof aplicar>[1]) =>
+      aplicar((p) => atualizarDiaEfetivo(p, data, transformar), opcoes),
+    [aplicar, data],
+  );
 
   const gradeRef = useRef<HTMLDivElement>(null);
   const gesto = useRef<Gesto>(null);
+  const [repetindo, definirRepetindo] = useState<Bloco | null>(null);
+  const [aviso, definirAviso] = useState<string | null>(null);
   const [selecionado, definirSelecionado] = useState<string | null>(null);
   const [editando, definirEditando] = useState<string | null>(null);
   const [criando, definirCriando] = useState<{ faixa: Faixa; a: number; b: number } | null>(null);
@@ -105,16 +123,24 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
   } | null>(null);
   const [previa, definirPrevia] = useState<Previa | null>(null);
   const [motivoDe, definirMotivoDe] = useState<Bloco | null>(null);
-  const [agora, definirAgora] = useState<number | null>(null);
+  const [agora, definirAgora] = useState<{ minutos: number; dia: DataISO } | null>(null);
 
-  const ehHoje = data === hojeISO();
+  // "Hoje" e a hora saem do mesmo instante: logo depois das 04h, a linha não pode
+  // aparecer no fim da grade do dia que acabou de terminar.
+  const ehHoje = agora !== null && data === agora.dia;
+
+  useEffect(() => {
+    if (!aviso) return;
+    const timer = setTimeout(() => definirAviso(null), 6000);
+    return () => clearTimeout(timer);
+  }, [aviso]);
 
   // O relógio entra depois da primeira pintura: no servidor não existe "agora",
   // e ler a hora durante o render brigaria com a hidratação.
   useEffect(() => {
     const atualizar = () => {
       const d = new Date();
-      definirAgora(d.getHours() * 60 + d.getMinutes());
+      definirAgora({ minutos: d.getHours() * 60 + d.getMinutes(), dia: diaEmCurso(d) });
     };
     const primeira = setTimeout(atualizar, 0);
     const timer = setInterval(atualizar, 30_000);
@@ -157,10 +183,14 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
     [estreito, vista],
   );
 
-  /** Blocos sem texto não significam nada — e versões antigas do app deixavam alguns. */
+  /**
+   * Blocos sem texto não significam nada — e versões antigas do app deixavam
+   * alguns. Entra no histórico: tirar um bloco da tela sem poder desfazer seria
+   * perder o que a pessoa tinha escrito antes de esvaziar.
+   */
   const limparVazios = useCallback(() => {
     if (!blocos.some((b) => !b.texto.trim())) return;
-    aplicar((p) => atualizarDia(p, data, (d) => limparBlocosVazios(d)), { semHistorico: true });
+    aplicar((p) => atualizarDia(p, data, (d) => limparBlocosVazios(d)));
   }, [aplicar, blocos, data]);
 
   const confirmarRascunho = () => {
@@ -176,16 +206,24 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
     if (inicio === undefined || fim === undefined) return;
 
     let criado: string | null = null;
-    aplicar((p) =>
-      atualizarDia(p, data, (d) => {
-        const resultado = inserirBloco(d, { faixa: atual.faixa, inicio, fim, texto }, faixas);
-        if (!resultado) return d;
-        criado = resultado.bloco.id;
-        return resultado.dia;
-      }),
-    );
+    editarDia((d) => {
+      const resultado = inserirBloco(d, { faixa: atual.faixa, inicio, fim, texto }, faixas);
+      if (!resultado) return d;
+      criado = resultado.bloco.id;
+      return resultado.dia;
+    });
     if (criado) definirSelecionado(criado);
   };
+
+  /** Apagar um bloco. Numa ocorrência, pula só este dia — e avisa, com como voltar. */
+  const apagar = useCallback(
+    (bloco: Bloco) => {
+      editarDia((d) => apagarBloco(d, bloco.id));
+      definirSelecionado(null);
+      if (bloco.recorrenciaId) definirAviso(`“${bloco.texto}” não acontece neste dia`);
+    },
+    [editarDia],
+  );
 
   const aoPressionar = (evento: React.PointerEvent<HTMLDivElement>) => {
     if (evento.button !== 0) return;
@@ -288,15 +326,23 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
 
     if (previa) {
       const alvo = previa;
-      aplicar((p) =>
-        atualizarDia(p, data, (d) =>
-          atual?.tipo === "mover"
-            ? moverBloco(d, alvo.id, { faixa: alvo.faixa, inicio: alvo.inicio }, faixas)
-            : redimensionarBloco(d, alvo.id, { inicio: alvo.inicio, fim: alvo.fim }, faixas),
-        ),
+      editarDia((d) =>
+        atual?.tipo === "mover"
+          ? moverBloco(d, alvo.id, { faixa: alvo.faixa, inicio: alvo.inicio }, faixas)
+          : redimensionarBloco(d, alvo.id, { inicio: alvo.inicio, fim: alvo.fim }, faixas),
       );
       definirPrevia(null);
     }
+  };
+
+  /**
+   * O navegador cancelou o gesto (no celular, porque o dedo estava rolando a
+   * página). Nada de abrir rascunho no lugar onde o dedo encostou.
+   */
+  const aoCancelar = () => {
+    gesto.current = null;
+    definirCriando(null);
+    definirPrevia(null);
   };
 
   /* ------------------------------------------------------------- teclado */
@@ -304,6 +350,9 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
     function aoTeclar(evento: KeyboardEvent) {
       const alvo = evento.target as HTMLElement | null;
       if (alvo?.tagName === "TEXTAREA" || alvo?.tagName === "INPUT") return;
+      // Com um diálogo aberto, as setas são dele (os dias da semana são botões):
+      // sem isto, elas moviam o bloco que ficou atrás.
+      if (alvo?.closest("dialog") || repetindo || motivoDe) return;
       if (!selecionado) return;
       const bloco = blocos.find((b) => b.id === selecionado);
       if (!bloco) return;
@@ -322,8 +371,7 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
       }
       if (evento.key === "Delete" || evento.key === "Backspace") {
         evento.preventDefault();
-        aplicar((p) => atualizarDia(p, data, (d) => apagarBloco(d, bloco.id)));
-        definirSelecionado(null);
+        apagar(bloco);
         return;
       }
       if (evento.key === "ArrowUp" || evento.key === "ArrowDown") {
@@ -331,25 +379,17 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
         const passo = evento.key === "ArrowUp" ? -1 : 1;
         if (evento.shiftKey) {
           const novo = Math.max(primeiro, Math.min(faixas.length - 1, ultimo + passo));
-          aplicar((p) =>
-            atualizarDia(p, data, (d) =>
-              redimensionarBloco(d, bloco.id, { fim: faixas[novo]!.fim }, faixas),
-            ),
-          );
+          editarDia((d) => redimensionarBloco(d, bloco.id, { fim: faixas[novo]!.fim }, faixas));
         } else {
           const novo = Math.max(0, Math.min(faixas.length - 1, primeiro + passo));
-          aplicar((p) =>
-            atualizarDia(p, data, (d) =>
-              moverBloco(d, bloco.id, { inicio: faixas[novo]!.inicio }, faixas),
-            ),
-          );
+          editarDia((d) => moverBloco(d, bloco.id, { inicio: faixas[novo]!.inicio }, faixas));
         }
       }
     }
 
     window.addEventListener("keydown", aoTeclar);
     return () => window.removeEventListener("keydown", aoTeclar);
-  }, [aplicar, blocos, data, faixas, selecionado]);
+  }, [apagar, blocos, editarDia, faixas, motivoDe, repetindo, selecionado]);
 
   /* -------------------------------------------------------------- ações */
   const marcar = (bloco: Bloco, estado: EstadoBloco | null, motivo?: string) => {
@@ -384,10 +424,18 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
         title={`${rotuloDeIntervalo(ajustado.inicio, ajustado.fim)} — dois cliques para editar`}
       >
         {selecionado === bloco.id && !emEdicao ? (
-          <span className="span">{rotuloDeIntervalo(ajustado.inicio, ajustado.fim)}</span>
+          <span className="span">
+            {bloco.recorrenciaId ? "↻ " : ""}
+            {rotuloDeIntervalo(ajustado.inicio, ajustado.fim)}
+          </span>
         ) : null}
         {bloco.faixa === "alternativo" && quantidade > 1 && !emEdicao && selecionado !== bloco.id ? (
           <span className="altmark">Plano B</span>
+        ) : null}
+        {bloco.recorrenciaId && !emEdicao ? (
+          <span className="rec" aria-label="se repete" title={bloco.sobrescreve ? "se repete — mudado só neste dia" : "se repete"}>
+            ↻
+          </span>
         ) : null}
 
         {emEdicao ? (
@@ -395,18 +443,14 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
             autoFocus
             value={bloco.texto}
             onChange={(e) =>
-              aplicar(
-                (p) => atualizarDia(p, data, (d) => definirTextoDoBloco(d, bloco.id, e.target.value)),
-                { fundir: `texto:${bloco.id}` },
-              )
+              editarDia((d) => definirTextoDoBloco(d, bloco.id, e.target.value), { fundir: `texto:${bloco.id}` })
             }
             onBlur={() => {
               definirEditando(null);
-              limparVazios();
-              if (!bloco.texto.trim()) {
-                aplicar((p) => atualizarDia(p, data, (d) => apagarBloco(d, bloco.id)));
-                definirSelecionado(null);
-              }
+              // Apagar primeiro, e com histórico: a limpeza dos vazios não entra
+              // no desfazer, e apagava o bloco antes que ele pudesse voltar.
+              if (!bloco.texto.trim()) apagar(bloco);
+              else limparVazios();
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
@@ -461,17 +505,46 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
     agora === null || !ehHoje
       ? null
       : (() => {
-          // Depois da meia-noite o relógio volta a zero, mas a grade segue
-          // contando (a faixa "00h" é 1440–1500): somar um dia reencontra ela.
-          const candidatos = [agora, agora + MINUTOS_POR_DIA];
-          for (const minuto of candidatos) {
-            const indice = faixas.findIndex((f) => minuto >= f.inicio && minuto < f.fim);
-            if (indice < 0) continue;
-            const faixa = faixas[indice]!;
-            return indice + (minuto - faixa.inicio) / (faixa.fim - faixa.inicio);
-          }
-          return null;
+          // Da meia-noite às 04h o relógio volta a zero, mas o dia do planner
+          // segue contando (a faixa "1h" é 1500–1560).
+          const minuto = agora.minutos < VIRADA_DO_DIA ? agora.minutos + MINUTOS_POR_DIA : agora.minutos;
+          const indice = faixas.findIndex((f) => minuto >= f.inicio && minuto < f.fim);
+          if (indice < 0) return null;
+          const faixa = faixas[indice]!;
+          return indice + (minuto - faixa.inicio) / (faixa.fim - faixa.inicio);
         })();
+
+  // O dia tem 24 horas e nem sempre cabe na tela: ao abrir, a grade chega
+  // onde interessa — o agora, se é hoje; senão o primeiro bloco, ou as 7h.
+  const rolouPara = useRef<DataISO | null>(null);
+  useEffect(() => {
+    if (agora === null || rolouPara.current === data) return;
+    const grade = gradeRef.current;
+    if (!grade) return;
+    rolouPara.current = data;
+
+    const setes = faixas.findIndex((f) => f.inicio === 7 * 60);
+    const primeiroBloco = blocos.length
+      ? Math.min(...blocos.map((b) => indiceDeInicio(faixas, b.inicio)))
+      : Number.POSITIVE_INFINITY;
+    const alvo = indiceDoAgora !== null ? indiceDoAgora - 2 : Math.min(primeiroBloco, setes < 0 ? 0 : setes) - 1;
+    if (alvo <= 1) return;
+
+    const caixa = grade.getBoundingClientRect();
+    const altura = caixa.height / faixas.length;
+    if (estreito()) {
+      // No celular a página inteira rola (e leva as abas junto): só na primeira
+      // vez que o dia de hoje abre nesta sessão.
+      if (indiceDoAgora === null || jaRolouNoCelular) return;
+      jaRolouNoCelular = true;
+      window.scrollTo({ top: window.scrollY + caixa.top + alvo * altura - window.innerHeight * 0.3 });
+      return;
+    }
+    const pagina = grade.closest(".page") as HTMLElement | null;
+    if (!pagina || pagina.scrollHeight <= pagina.clientHeight) return;
+    const topoDaPagina = pagina.getBoundingClientRect().top;
+    pagina.scrollTo({ top: pagina.scrollTop + caixa.top - topoDaPagina + alvo * altura - 8 });
+  }, [agora, blocos, data, estreito, faixas, indiceDoAgora]);
 
   return (
     <>
@@ -481,6 +554,7 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
             Mês: <b>{nomeDoMes(mesDaData(data))}</b>
           </div>
           <h1 className="day">{nomeDoDiaDaSemana(data)}</h1>
+          <TituloDoDia data={data} />
         </div>
         <div className="ph-r">
           <div className="eyebrow">Dia:</div>
@@ -505,7 +579,7 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
         onPointerDown={aoPressionar}
         onPointerMove={aoArrastar}
         onPointerUp={aoSoltar}
-        onPointerCancel={aoSoltar}
+        onPointerCancel={aoCancelar}
         onDoubleClick={(evento) => {
           // Enquanto a grade captura o ponteiro (para o arraste), o navegador
           // entrega o duplo clique à grade e não ao bloco — o alvo do evento é
@@ -513,7 +587,7 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
           const indice = indiceDoY(evento.clientY);
           const faixa = faixaDoX(evento.clientX);
           const minuto = indice === null ? undefined : faixas[indice]?.inicio;
-          if (!dia || !faixa || minuto === undefined) return;
+          if (!faixa || minuto === undefined) return;
           const bloco = blocoNoMinuto(dia, faixa, minuto);
           if (!bloco) return;
           definirSelecionado(bloco.id);
@@ -567,8 +641,8 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
         {indiceDoAgora !== null ? (
           <div className="now" style={{ "--i": indiceDoAgora } as React.CSSProperties}>
             <div className="lozenge">
-              {String(Math.floor((agora ?? 0) / 60)).padStart(2, "0")}:
-              {String((agora ?? 0) % 60).padStart(2, "0")}
+              {String(Math.floor((agora?.minutos ?? 0) / 60)).padStart(2, "0")}:
+              {String((agora?.minutos ?? 0) % 60).padStart(2, "0")}
             </div>
             <div className="line" />
             <div className="echo" />
@@ -612,6 +686,15 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
               Adiar
             </button>
             <span className="div" />
+            <button
+              type="button"
+              className={blocoSelecionado.recorrenciaId ? "repete on" : "repete"}
+              onClick={() => definirRepetindo(blocoSelecionado)}
+              title={blocoSelecionado.recorrenciaId ? "Mudar a repetição deste dia em diante" : "Fazer este bloco se repetir"}
+            >
+              {blocoSelecionado.recorrenciaId ? "↻ Repetição" : "Repetir"}
+            </button>
+            <span className="div" />
             <span className="inks">
               {TINTAS.map((tinta) => (
                 <button
@@ -622,13 +705,11 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
                   className={`ink${blocoSelecionado.tinta === tinta.chave ? " on" : ""}`}
                   style={{ background: `var(--t-${tinta.classe})` }}
                   onClick={() =>
-                    aplicar((p) =>
-                      atualizarDia(p, data, (d) =>
-                        definirTintaDoBloco(
-                          d,
-                          blocoSelecionado.id,
-                          blocoSelecionado.tinta === tinta.chave ? undefined : tinta.chave,
-                        ),
+                    editarDia((d) =>
+                      definirTintaDoBloco(
+                        d,
+                        blocoSelecionado.id,
+                        blocoSelecionado.tinta === tinta.chave ? undefined : tinta.chave,
                       ),
                     )
                   }
@@ -638,6 +719,30 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
           </div>
         ) : null}
       </div>
+
+      {efetivo.ocultas.length > 0 ? (
+        // O que deveria acontecer hoje e não aparece: nunca some sem rastro.
+        <div className="fora-do-dia">
+          <span className="sc">Fora deste dia</span>
+          {efetivo.ocultas.map((oculta) => (
+            <span key={oculta.bloco.id} className="item">
+              <b>{oculta.bloco.texto}</b>{" "}
+              <span className="num">{rotuloDeIntervalo(oculta.bloco.inicio, oculta.bloco.fim)}</span>{" "}
+              {oculta.motivo === "pulada" && oculta.recorrencia ? (
+                <button
+                  type="button"
+                  className="elo"
+                  onClick={() => aplicar((p) => voltarAoPadrao(p, oculta.recorrencia!.id, data))}
+                >
+                  trazer de volta
+                </button>
+              ) : (
+                <em>{oculta.recorrencia ? "horário ocupado" : "a rotina cedeu o horário"}</em>
+              )}
+            </span>
+          ))}
+        </div>
+      ) : null}
 
       <div className="linha-botoes acoes-dia">
         <button
@@ -676,10 +781,31 @@ export function PlanejamentoDoDia({ data, vista }: Props) {
           type="button"
           className="botao mini perigo"
           onClick={() => aplicar((p) => limparDia(p, data))}
+          title="Tira os blocos do dia. Os compromissos que se repetem ficam."
         >
           Limpar dia
         </button>
       </div>
+
+      {repetindo ? (
+        <DialogoDeRepeticao data={data} bloco={repetindo} aoFechar={() => definirRepetindo(null)} />
+      ) : null}
+
+      {aviso ? (
+        <div className="aviso" role="status">
+          {aviso}
+          <button
+            type="button"
+            className="elo"
+            onClick={() => {
+              desfazer();
+              definirAviso(null);
+            }}
+          >
+            desfazer
+          </button>
+        </div>
+      ) : null}
 
       {motivoDe ? (
         <DialogoDeMotivo

@@ -101,11 +101,35 @@ export async function lerPlanner(impressao: string): Promise<Guardado | null> {
   };
 }
 
+/** Só a versão, sem trazer o planner — para responder "nada mudou" sem gastar rede. */
+export async function lerVersao(impressao: string): Promise<number | null> {
+  if (!ehHexDe64(impressao)) return null;
+  const consulta = await pegarConsulta();
+  if (!consulta) return (await lerDoArquivo(impressao))?.versao ?? null;
+
+  await garantirTabela(consulta);
+  const { rows } = await consulta<{ versao: string }>(
+    "select versao from planner_sincronizado where impressao = $1",
+    [impressao],
+  );
+  return rows[0] ? Number(rows[0].versao) : null;
+}
+
+function esquemaDe(planner: unknown): number {
+  const valor = (planner as { versaoEsquema?: unknown } | null)?.versaoEsquema;
+  return typeof valor === "number" && Number.isFinite(valor) ? valor : 1;
+}
+
 export interface ResultadoDaGravacao {
   ok: boolean;
   /** Quando o servidor já estava à frente, devolve o que ele tem. */
   atual?: Guardado;
   guardado?: Guardado;
+  /**
+   * O planner que chegou é de um esquema mais velho do que o guardado: veio de
+   * um aparelho com o app desatualizado, que descartaria campos que não conhece.
+   */
+  esquemaVelho?: boolean;
 }
 
 /**
@@ -126,6 +150,7 @@ export async function gravarPlanner(
 
   if (!consulta) {
     const atual = await lerDoArquivo(impressao);
+    if (atual && esquemaDe(atual.planner) > esquemaDe(planner)) return { ok: false, esquemaVelho: true };
     if ((atual?.versao ?? 0) !== versaoEsperada) return { ok: false, ...(atual ? { atual } : {}) };
     const guardado: Guardado = { versao: versaoEsperada + 1, planner, atualizadoEm: agora };
     await gravarNoArquivo(impressao, guardado);
@@ -149,15 +174,18 @@ export async function gravarPlanner(
     return { ok: true, guardado: { versao: 1, planner, atualizadoEm: agora } };
   }
 
+  // O esquema entra na condição do UPDATE: entre ler e gravar nada escapa.
   const { rows } = await consulta<{ versao: string }>(
     `update planner_sincronizado
         set versao = versao + 1, dados = $3, atualizado_em = now()
       where impressao = $1 and versao = $2
+        and coalesce((dados->>'versaoEsquema')::int, 1) <= $4
       returning versao`,
-    [impressao, versaoEsperada, JSON.stringify(planner)],
+    [impressao, versaoEsperada, JSON.stringify(planner), esquemaDe(planner)],
   );
   if (rows.length === 0) {
     const atual = await lerPlanner(impressao);
+    if (atual && esquemaDe(atual.planner) > esquemaDe(planner)) return { ok: false, esquemaVelho: true };
     return { ok: false, ...(atual ? { atual } : {}) };
   }
   return { ok: true, guardado: { versao: versaoEsperada + 1, planner, atualizadoEm: agora } };

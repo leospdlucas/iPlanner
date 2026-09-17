@@ -10,18 +10,21 @@
 import type { Cell, CellValue, Workbook, Worksheet } from "exceljs";
 
 import { blocosDaFaixa, inserirBloco } from "@/lib/dominio/blocos";
-import { diasDaSemana, lerDataBR, paraISO, semanaIdDe } from "@/lib/dominio/datas";
-import { FAIXAS_PLANILHA } from "@/lib/dominio/horarios";
+import { diasDaSemana, lerDataBR, mesDaSemana, paraISO, semanaIdDe } from "@/lib/dominio/datas";
+import { FAIXAS_MEIA_HORA, VIRADA_DO_DIA } from "@/lib/dominio/horarios";
 import { novoId } from "@/lib/dominio/id";
 import { criarSemana } from "@/lib/dominio/planner";
+import { ocorrenciasBrutas } from "@/lib/dominio/recorrencias";
 import type {
   Adiado,
+  Bloco,
   Compromisso,
   DataISO,
   EstadoBloco,
   Faixa,
   Linha,
   MetasContagem,
+  Planner,
   Semana,
   SemanaId,
   Tarefa,
@@ -112,22 +115,67 @@ function interpretarTexto(bruto: string, celula: Cell): {
   return { texto: bruto };
 }
 
-function lerFaixaDeBlocos(ws: Worksheet, semana: Semana, data: DataISO, faixa: Faixa): void {
+/**
+ * Minutos do rótulo de horário da coluna B.
+ *
+ * As planilhas guardam isso de três jeitos: texto ("7h", "09:30"), número de
+ * hora do Excel (0,395833…) ou, pelo exceljs, uma data de 1899 com a hora em UTC
+ * (as linhas ":30" do arquivo original). A hora local de 1899 é inútil: o fuso
+ * daquele ano não era o de hoje. Antes das 04h conta como madrugada do dia.
+ */
+export function minutosDoRotulo(valor: CellValue): number | null {
+  let minutos: number | null = null;
+  if (valor instanceof Date) {
+    minutos = valor.getUTCHours() * 60 + valor.getUTCMinutes() + Math.round(valor.getUTCSeconds() / 60);
+  } else if (typeof valor === "number" && Number.isFinite(valor)) {
+    const fracao = valor - Math.floor(valor);
+    minutos = Math.round(fracao * 1440) % 1440;
+  } else if (typeof valor === "string" || (valor && typeof valor === "object")) {
+    const bruto = texto(valor).toLowerCase().replace(/\s+/g, "");
+    const hora = /^(\d{1,2})h$/.exec(bruto);
+    const horaMinuto = /^(\d{1,2})[:h](\d{2})$/.exec(bruto);
+    if (hora) minutos = Number(hora[1]) * 60;
+    else if (horaMinuto) minutos = Number(horaMinuto[1]) * 60 + Number(horaMinuto[2]);
+  }
+  if (minutos === null || minutos < 0 || minutos >= 24 * 60) return null;
+  return minutos < VIRADA_DO_DIA ? minutos + 24 * 60 : minutos;
+}
+
+interface LinhaLida {
+  linha: number;
+  inicio: number;
+  fim: number;
+}
+
+/** As linhas de horário da aba, lidas pelo rótulo — o arquivo original ou uma exportação com linhas a mais. */
+function linhasDeHorario(ws: Worksheet): LinhaLida[] {
+  const linhas: LinhaLida[] = [];
+  for (let linha = DIA.primeiraLinhaDeHorario; linha < DIA.primeiraLinhaDeHorario + 120; linha += 1) {
+    const minutos = minutosDoRotulo(ws.getCell(linha, DIA.colunaDosHorarios).value);
+    if (minutos === null) break;
+    const anterior = linhas[linhas.length - 1];
+    if (anterior && minutos <= anterior.inicio) break; // a coluna deixou de ser uma régua
+    if (anterior) anterior.fim = minutos;
+    linhas.push({ linha, inicio: minutos, fim: minutos + (minutos % 60 === 0 ? 60 : 30) });
+  }
+  return linhas;
+}
+
+function lerFaixaDeBlocos(ws: Worksheet, semana: Semana, data: DataISO, faixa: Faixa, linhas: LinhaLida[]): void {
   const colunas = DIA.faixas[faixa];
-  for (
-    let linha = DIA.primeiraLinhaDeHorario;
-    linha <= DIA.ultimaLinhaDeHorario;
-    linha += 1
-  ) {
+  const ultimaLinha = linhas[linhas.length - 1]?.linha ?? DIA.ultimaLinhaDeHorario;
+  const porLinha = new Map(linhas.map((l) => [l.linha, l]));
+
+  for (const { linha } of linhas) {
     if (ehContinuacao(ws, linha, colunas.inicio)) continue;
     const celula = ws.getCell(linha, colunas.inicio);
     const bruto = textoLimpo(celula.value);
     if (!bruto) continue;
 
-    const fim = fimDaMesclagem(ws, linha, colunas.inicio, DIA.ultimaLinhaDeHorario);
-    const primeiraFaixa = FAIXAS_PLANILHA[linha - DIA.primeiraLinhaDeHorario];
-    const ultimaFaixa = FAIXAS_PLANILHA[fim - DIA.primeiraLinhaDeHorario];
-    if (!primeiraFaixa || !ultimaFaixa) continue;
+    const fim = fimDaMesclagem(ws, linha, colunas.inicio, ultimaLinha);
+    const primeira = porLinha.get(linha);
+    const ultima = porLinha.get(fim);
+    if (!primeira || !ultima) continue;
 
     const interpretado = interpretarTexto(bruto, celula);
     const dia = semana.dias[data];
@@ -135,13 +183,8 @@ function lerFaixaDeBlocos(ws: Worksheet, semana: Semana, data: DataISO, faixa: F
 
     const resultado = inserirBloco(
       dia,
-      {
-        faixa,
-        inicio: primeiraFaixa.inicio,
-        fim: ultimaFaixa.fim,
-        texto: interpretado.texto,
-      },
-      FAIXAS_PLANILHA,
+      { faixa, inicio: primeira.inicio, fim: ultima.fim, texto: interpretado.texto },
+      FAIXAS_MEIA_HORA,
     );
     if (!resultado) continue;
 
@@ -158,18 +201,24 @@ function lerFaixaDeBlocos(ws: Worksheet, semana: Semana, data: DataISO, faixa: F
   }
 }
 
-function lerDiario(ws: Worksheet, semana: Semana, data: DataISO): void {
-  const linhas: string[] = [];
-  for (let linha = DIA.diario.primeiraLinha; linha <= DIA.diario.ultimaLinha; linha += 1) {
+function lerDiario(ws: Worksheet, semana: Semana, data: DataISO, linhas: LinhaLida[]): void {
+  const ultimaLinha = Math.max(DIA.diario.ultimaLinha, linhas[linhas.length - 1]?.linha ?? 0);
+  const textos: string[] = [];
+  for (let linha = DIA.diario.primeiraLinha; linha <= ultimaLinha; linha += 1) {
     if (ehContinuacao(ws, linha, DIA.diario.coluna)) {
-      linhas.push("");
+      textos.push("");
       continue;
     }
-    linhas.push(textoLimpo(ws.getCell(linha, DIA.diario.coluna).value));
+    textos.push(textoLimpo(ws.getCell(linha, DIA.diario.coluna).value));
   }
-  while (linhas.length && !linhas[linhas.length - 1]) linhas.pop();
+  while (textos.length && !textos[textos.length - 1]) textos.pop();
+
+  // "Dia: 17/09/2026 — Batismo do Pedro": o que vem depois da data é o título.
+  const cabecalho = texto(ws.getCell(DIA.linhaCabecalho, 8).value);
+  const titulo = /\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\s*[—–-]\s*(.+)$/.exec(cabecalho)?.[1]?.trim();
+
   const dia = semana.dias[data];
-  if (dia) semana.dias[data] = { ...dia, diario: linhas.join("\n") };
+  if (dia) semana.dias[data] = { ...dia, diario: textos.join("\n"), ...(titulo ? { titulo } : {}) };
 }
 
 function lerNumero(valor: CellValue): number | null {
@@ -324,9 +373,11 @@ export async function importarPlanilha(
       if (!ws) avisos.push(`A aba "${nome}" não estava no arquivo.`);
       return;
     }
-    lerFaixaDeBlocos(ws, semana, data, "diario");
-    lerFaixaDeBlocos(ws, semana, data, "alternativo");
-    lerDiario(ws, semana, data);
+    const linhas = linhasDeHorario(ws);
+    if (linhas.length === 0) avisos.push(`A aba "${nome}" não tem a coluna de horários.`);
+    lerFaixaDeBlocos(ws, semana, data, "diario", linhas);
+    lerFaixaDeBlocos(ws, semana, data, "alternativo", linhas);
+    lerDiario(ws, semana, data, linhas);
   });
 
   const abaDeMetas = acharAba(livro, ABA_METAS);
@@ -345,4 +396,57 @@ export async function importarPlanilha(
   }
 
   return { semanaId, semana, metaMensal, avisos };
+}
+
+/**
+ * Põe a semana lida da planilha no planner sem perder o que a planilha não
+ * carrega: títulos e pulos dos dias, a avaliação da semana e as recorrências.
+ *
+ * Um bloco da planilha igual à ocorrência de uma recorrência naquele dia é a
+ * própria ocorrência que foi exportada: não vira bloco solto (que esconderia a
+ * série); se veio marcado, a marca fica gravada na ocorrência.
+ */
+export function juntarSemanaImportada(planner: Planner, resultado: ResultadoDaImportacao): Planner {
+  const existente = planner.semanas[resultado.semanaId];
+  const semana: Semana = { ...resultado.semana, dias: { ...resultado.semana.dias } };
+  if (existente?.avaliacao) semana.avaliacao = existente.avaliacao;
+
+  for (const [data, dia] of Object.entries(semana.dias)) {
+    const antes = existente?.dias[data];
+    const ocorrencias = ocorrenciasBrutas(planner, data);
+    const blocos: Bloco[] = [];
+    for (const bloco of dia.blocos) {
+      const ocorrencia = ocorrencias.find(
+        (o) =>
+          o.faixa === bloco.faixa &&
+          o.inicio === bloco.inicio &&
+          o.fim === bloco.fim &&
+          o.texto.trim() === bloco.texto.trim(),
+      );
+      if (!ocorrencia) blocos.push(bloco);
+      else if (bloco.estado) {
+        blocos.push({
+          ...ocorrencia,
+          estado: bloco.estado,
+          ...(bloco.motivo ? { motivo: bloco.motivo } : {}),
+        });
+      }
+    }
+    semana.dias[data] = {
+      ...dia,
+      blocos,
+      rotinaAplicada: true,
+      ...(dia.titulo ? {} : antes?.titulo ? { titulo: antes.titulo } : {}),
+      ...(antes?.pulos ? { pulos: antes.pulos } : {}),
+    };
+  }
+
+  const mesId = mesDaSemana(resultado.semanaId);
+  return {
+    ...planner,
+    semanas: { ...planner.semanas, [resultado.semanaId]: semana },
+    metasMensais: resultado.metaMensal
+      ? { ...planner.metasMensais, [mesId]: resultado.metaMensal }
+      : planner.metasMensais,
+  };
 }

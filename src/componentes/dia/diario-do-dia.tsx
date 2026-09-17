@@ -1,23 +1,27 @@
 "use client";
 
+import { FolhaPautada } from "@/componentes/diario/folha-pautada";
 import { useAplicar, usePlanner } from "@/ganchos/planner";
-import { intervaloCurtoDaSemana, semanaIdDe } from "@/lib/dominio/datas";
+import { formatarDiaMes, intervaloCurtoDaSemana, nomeDoDiaDaSemana, semanaIdDe } from "@/lib/dominio/datas";
 import { atualizarDia, pegarDia } from "@/lib/dominio/planner";
+import { blocosDoDia } from "@/lib/dominio/recorrencias";
 import type { DataISO } from "@/lib/dominio/tipos";
+import { TituloDoDia } from "./titulo-do-dia";
 
 /**
  * A página direita do dia: "Anotações / Diário".
  *
  * Na planilha eram 31 linhas pautadas, e a pessoa usava para registrar o que
- * não deu certo ("lavar louça - não fiz-pq saiu do meu horario"). Aqui é um
- * texto livre sobre a mesma pauta — e os blocos marcados como "não fiz"
- * escrevem a linha deles sozinhos.
+ * não deu certo ("lavar louça - não fiz-pq saiu do meu horario"). Aqui é o
+ * diário do dia inteiro, sobre a mesma pauta — e os blocos marcados como
+ * "não fiz" escrevem a linha deles sozinhos. É daqui que a divisória Diário
+ * tira a releitura da semana, do mês e de tudo.
  */
 export function DiarioDoDia({ data }: { data: DataISO }) {
   const planner = usePlanner();
   const aplicar = useAplicar();
   const dia = pegarDia(planner, data);
-  const blocos = dia?.blocos ?? [];
+  const blocos = blocosDoDia(planner, data);
 
   const feitos = blocos.filter((b) => b.estado === "feito").length;
   const naoFiz = blocos.filter((b) => b.estado === "nao-feito").length;
@@ -25,6 +29,14 @@ export function DiarioDoDia({ data }: { data: DataISO }) {
 
   return (
     <>
+      {/* No celular a página da grade some nesta vista: o dia e o título vêm para cá. */}
+      <div className="so-celular cabeca-do-diario">
+        <div className="eyebrow">
+          {nomeDoDiaDaSemana(data)} · <span className="num">{formatarDiaMes(data)}</span>
+        </div>
+        <TituloDoDia data={data} />
+      </div>
+
       <div className="pagehead">
         <div>
           <div className="eyebrow">Registro do dia</div>
@@ -56,21 +68,16 @@ export function DiarioDoDia({ data }: { data: DataISO }) {
         </div>
       </div>
 
-      <div className="sheet">
-        <div className="margem" aria-hidden="true" />
-        <textarea
-          value={dia?.diario ?? ""}
-          onChange={(evento) =>
-            aplicar(
-              (p) => atualizarDia(p, data, (d) => ({ ...d, diario: evento.target.value })),
-              { fundir: `diario:${data}` },
-            )
-          }
-          placeholder="como foi o dia, o que ficou para depois…"
-          aria-label="Anotações e diário do dia"
-          spellCheck
-        />
-      </div>
+      <FolhaPautada
+        valor={dia?.diario ?? ""}
+        aoMudar={(valor) =>
+          aplicar((p) => atualizarDia(p, data, (d) => ({ ...d, diario: valor })), {
+            fundir: `diario:${data}`,
+          })
+        }
+        placeholder="como foi o dia, o que ficou para depois…"
+        rotulo="Anotações e diário do dia"
+      />
     </>
   );
 }

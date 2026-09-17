@@ -4,10 +4,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { useAplicar, usePlanner } from "@/ganchos/planner";
-import { mesDaSemana } from "@/lib/dominio/datas";
 import { definirAjustes, definirPerfil, garantirSemana } from "@/lib/dominio/planner";
 import type { Planner, PresetHorarios, SemanaId, Tema } from "@/lib/dominio/tipos";
 import { usePlannerStore } from "@/lib/estado/planner-store";
+import { baixar } from "@/lib/navegador/baixar";
 import { chaveEhValida, formatarChave, gerarChave } from "@/lib/sincronia/chave";
 import { executarSincronizacao } from "@/lib/sincronia/executar";
 import { VERSAO } from "@/lib/versao";
@@ -16,17 +16,6 @@ interface Props {
   aberto: boolean;
   aoFechar: () => void;
   semanaId: SemanaId;
-}
-
-function baixar(conteudo: Blob, nome: string): void {
-  const url = URL.createObjectURL(conteudo);
-  const elo = document.createElement("a");
-  elo.href = url;
-  elo.download = nome;
-  document.body.append(elo);
-  elo.click();
-  elo.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function DialogoDeAjustes({ aberto, aoFechar, semanaId }: Props) {
@@ -118,19 +107,9 @@ export function DialogoDeAjustes({ aberto, aoFechar, semanaId }: Props) {
   }
 
   async function importarPlanilha(arquivo: File) {
-    const { importarPlanilha: ler } = await import("@/lib/planilha/importar");
+    const { importarPlanilha: ler, juntarSemanaImportada } = await import("@/lib/planilha/importar");
     const resultado = await ler(await arquivo.arrayBuffer(), semanaId);
-    aplicar((p) => {
-      const comSemana = garantirSemana(p, resultado.semanaId);
-      const mesId = mesDaSemana(resultado.semanaId);
-      return {
-        ...comSemana,
-        semanas: { ...comSemana.semanas, [resultado.semanaId]: resultado.semana },
-        metasMensais: resultado.metaMensal
-          ? { ...comSemana.metasMensais, [mesId]: resultado.metaMensal }
-          : comSemana.metasMensais,
-      };
-    });
+    aplicar((p) => juntarSemanaImportada(garantirSemana(p, resultado.semanaId), resultado));
     router.push(`/semana/${resultado.semanaId}/metas`);
     definirRecado(
       resultado.avisos.length
@@ -196,10 +175,13 @@ export function DialogoDeAjustes({ aberto, aoFechar, semanaId }: Props) {
               aplicar((p) => definirAjustes(p, { presetHorarios: e.target.value as PresetHorarios }))
             }
           >
-            <option value="planilha">Como na planilha (7h–00h, meia em meia das 9h às 21h)</option>
-            <option value="meia-hora">Meia em meia hora, das 6h às 00h</option>
-            <option value="hora">De hora em hora, das 6h às 00h</option>
+            <option value="planilha">Como na planilha (meia em meia das 9h às 21h; o resto de hora em hora)</option>
+            <option value="meia-hora">Meia em meia hora</option>
+            <option value="hora">De hora em hora</option>
           </select>
+          <p className="nota">
+            O dia vai das 04h às 04h: o que acontece depois da meia-noite ainda é do dia que começou.
+          </p>
         </label>
 
         <div className="campo">
@@ -268,6 +250,11 @@ export function DialogoDeAjustes({ aberto, aoFechar, semanaId }: Props) {
                 {descricaoDaSincronia}. No outro aparelho, abra os Ajustes e cole esta chave em
                 “Conectar com uma chave”. Quem tiver a chave enxerga o planner: trate-a como
                 senha e não a mande por grupo.
+              </p>
+              <p className="nota">
+                O servidor guarda o planner sem a chave, mas o conteúdo — diário incluído — fica
+                legível para quem administra o banco. Cifrar tudo no aparelho antes de enviar é o
+                próximo passo do sincronismo.
               </p>
             </>
           ) : (
@@ -343,8 +330,9 @@ export function DialogoDeAjustes({ aberto, aoFechar, semanaId }: Props) {
             </button>
           </div>
           <p className="nota">
-            Tudo fica só neste aparelho, sem login e sem servidor. O backup é a maneira de levar o
-            planner para outro navegador.
+            Sem o sincronismo ligado, o planner fica só neste aparelho. O backup leva tudo para
+            outro navegador — o diário vai junto, em texto aberto: guarde-o onde só você tenha
+            acesso.
           </p>
           <input
             ref={entradaBackup}

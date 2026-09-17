@@ -23,21 +23,21 @@ import type {
   Semana,
   SemanaId,
 } from "./tipos";
-import {
-  acharBloco,
-  inserirBloco,
-  sincronizarLinhaDoDiario,
-} from "./blocos";
+import { inserirBloco, sincronizarLinhaDoDiario } from "./blocos";
 import { diaDaSemanaISO, diasDaSemana, semanaIdDe, somarSemanas } from "./datas";
-import { faixasDoPreset } from "./horarios";
+import { encaixarIntervalo, faixasDoPreset } from "./horarios";
 import { novoId } from "./id";
+import { atualizarDiaEfetivo, blocosDoDia, ocorrenciasBrutas } from "./recorrencias";
 
 /** Quantas semanas para trás procurar pendências ao criar uma semana. */
 const JANELA_DE_HERANCA = 12;
 
+/** O esquema que este código grava. Ver Planner.versaoEsquema. */
+export const ESQUEMA_ATUAL = 2;
+
 export function criarPlanner(): Planner {
   return {
-    versaoEsquema: 1,
+    versaoEsquema: ESQUEMA_ATUAL,
     perfil: { nome: "", rotuloDupla: "Dupla" },
     ajustes: { presetHorarios: "planilha", tema: "sistema", escala: 1 },
     rotina: { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] },
@@ -66,9 +66,14 @@ export function criarSemana(id: SemanaId): Semana {
   };
 }
 
-function blocoDaRotina(modelo: BlocoRotina): Bloco {
+/**
+ * O bloco que a rotina põe num dia novo. O id sai da data e do horário, não do
+ * acaso: dois aparelhos que abrem a mesma semana antes de sincronizar criam o
+ * mesmo bloco — e a junção não duplica o TRABALHO.
+ */
+function blocoDaRotina(modelo: BlocoRotina, data: DataISO): Bloco {
   return {
-    id: novoId("blo"),
+    id: `rot-${data}-${modelo.faixa}-${modelo.inicio}`,
     faixa: modelo.faixa,
     inicio: modelo.inicio,
     fim: modelo.fim,
@@ -77,12 +82,26 @@ function blocoDaRotina(modelo: BlocoRotina): Bloco {
   };
 }
 
-/** Aplica a rotina do dia da semana num dia ainda intocado. */
+/** Aplica a rotina do dia da semana num dia ainda intocado, sem cobrir um compromisso que se repete. */
 function diaComRotina(planner: Planner, dia: Dia): Dia {
   if (dia.rotinaAplicada || dia.blocos.length > 0) return dia;
   const modelos = planner.rotina[diaDaSemanaISO(dia.data)] ?? [];
   if (modelos.length === 0) return { ...dia, rotinaAplicada: true };
-  return { ...dia, blocos: modelos.map(blocoDaRotina), rotinaAplicada: true };
+
+  const faixas = faixasDoPreset(planner.ajustes.presetHorarios);
+  const ocorrencias = ocorrenciasBrutas(planner, dia.data).map((b) => ({
+    faixa: b.faixa,
+    ...encaixarIntervalo(faixas, b.inicio, b.fim),
+  }));
+  const blocos = modelos
+    .map((modelo) => blocoDaRotina(modelo, dia.data))
+    .filter((bloco) => {
+      const a = encaixarIntervalo(faixas, bloco.inicio, bloco.fim);
+      return !ocorrencias.some(
+        (o) => o.faixa === bloco.faixa && a.primeira <= o.ultima && o.primeira <= a.ultima,
+      );
+    });
+  return { ...dia, blocos, rotinaAplicada: true };
 }
 
 /** Pendências não resolvidas da semana anterior mais recente que tenha dados. */
@@ -91,13 +110,20 @@ function herdarAdiados(planner: Planner, id: SemanaId): Adiado[] {
     const anterior = planner.semanas[somarSemanas(id, -volta)];
     if (!anterior) continue;
     const pendentes = anterior.adiados.filter((a) => !a.resolvido);
-    return pendentes.map((a) => ({
-      id: novoId("adi"),
-      texto: a.texto,
-      prazo: a.prazo,
-      resolvido: false,
-      herdadoDe: anterior.id,
-    }));
+    return pendentes.map((a) => {
+      // Determinístico pelo mesmo motivo da rotina: dois aparelhos, uma pendência.
+      // A âncora é a pendência ORIGINAL, não a cópia da semana anterior: se um
+      // aparelho pulou uma semana no meio, o id ainda é o mesmo dos dois lados.
+      const origemId = a.origemId ?? a.id;
+      return {
+        id: `her-${id}-${origemId}`,
+        texto: a.texto,
+        prazo: a.prazo,
+        resolvido: false,
+        herdadoDe: anterior.id,
+        origemId,
+      };
+    });
   }
   return [];
 }
@@ -158,7 +184,9 @@ export function salvarDiaComoRotina(planner: Planner, data: DataISO): Planner {
   const dia = pegarDia(planner, data);
   if (!dia) return planner;
   const modelos: BlocoRotina[] = dia.blocos
-    .filter((b) => b.texto.trim() !== "")
+    // Compromissos que se repetem já têm a série: copiá-los para a rotina criaria
+    // um bloco solto por semana, escondendo a série e ignorando as mudanças dela.
+    .filter((b) => b.texto.trim() !== "" && !b.recorrenciaId)
     .map((b) => ({
       faixa: b.faixa,
       inicio: b.inicio,
@@ -180,25 +208,36 @@ export function aplicarRotina(planner: Planner, data: DataISO): Planner {
   if (modelos.length === 0) return planner;
   const faixas = faixasDoPreset(planner.ajustes.presetHorarios);
 
-  return atualizarDia(planner, data, (dia) => {
-    let atual: Dia = { ...dia, rotinaAplicada: true };
-    for (const modelo of modelos) {
-      const resultado = inserirBloco(atual, modelo, faixas);
-      if (resultado) atual = resultado.dia;
-    }
-    return atual;
-  });
+  return atualizarDiaEfetivo(
+    planner,
+    data,
+    (dia) => {
+      let atual: Dia = { ...dia, rotinaAplicada: true };
+      for (const modelo of modelos) {
+        const resultado = inserirBloco(atual, modelo, faixas);
+        if (resultado) atual = resultado.dia;
+      }
+      return atual;
+    },
+    { pularAusentes: false },
+  );
 }
 
-/** Copia os blocos de um dia para outro (o diário fica onde está). */
+/**
+ * Copia os blocos de um dia para outro (o diário fica onde está). Os
+ * compromissos que se repetem não são copiados nem apagados: cada dia tem os seus.
+ */
 export function copiarDia(planner: Planner, de: DataISO, para: DataISO): Planner {
-  const origem = pegarDia(planner, de);
-  if (!origem) return planner;
+  const origem = blocosDoDia(planner, de).filter((b) => !b.recorrenciaId);
   const faixas = faixasDoPreset(planner.ajustes.presetHorarios);
 
-  return atualizarDia(planner, para, (destino) => {
-    let atual: Dia = { ...destino, blocos: [], rotinaAplicada: true };
-    for (const bloco of origem.blocos) {
+  return atualizarDiaEfetivo(planner, para, (destino) => {
+    let atual: Dia = {
+      ...destino,
+      blocos: destino.blocos.filter((b) => b.recorrenciaId),
+      rotinaAplicada: true,
+    };
+    for (const bloco of origem) {
       const resultado = inserirBloco(
         atual,
         {
@@ -213,11 +252,17 @@ export function copiarDia(planner: Planner, de: DataISO, para: DataISO): Planner
       if (resultado) atual = resultado.dia;
     }
     return atual;
-  });
+  }, { pularAusentes: false });
 }
 
+/** Tira os blocos do dia. Os compromissos que se repetem ficam — pular um é outra ação. */
 export function limparDia(planner: Planner, data: DataISO): Planner {
-  return atualizarDia(planner, data, (dia) => ({ ...dia, blocos: [], rotinaAplicada: true }));
+  return atualizarDiaEfetivo(
+    planner,
+    data,
+    (dia) => ({ ...dia, blocos: dia.blocos.filter((b) => b.recorrenciaId), rotinaAplicada: true }),
+    { pularAusentes: false },
+  );
 }
 
 /* ------------------------------------------------- estado do bloco e adiados */
@@ -236,11 +281,11 @@ export function marcarEstadoDoBloco(
   estado: EstadoBloco | null,
   motivo?: string,
 ): Planner {
-  const dia = pegarDia(planner, data);
-  const bloco = dia ? acharBloco(dia, blocoId) : undefined;
+  // Pelo dia efetivo: marcar uma ocorrência de recorrência grava só aquele dia.
+  const bloco = blocosDoDia(planner, data).find((b) => b.id === blocoId);
   if (!bloco) return planner;
 
-  const comBloco = atualizarDia(planner, data, (atual) => {
+  const comBloco = atualizarDiaEfetivo(planner, data, (atual) => {
     const blocos = atual.blocos.map((b) => {
       if (b.id !== blocoId) return b;
       const { estado: _e, motivo: _m, ...resto } = b;
@@ -256,7 +301,7 @@ export function marcarEstadoDoBloco(
         : sincronizarLinhaDoDiario(atual.diario, bloco.texto, null);
 
     return { ...atual, blocos, diario };
-  });
+  }, { pularAusentes: false });
 
   return atualizarSemana(comBloco, semanaIdDe(data), (semana) => {
     const outros = semana.adiados.filter(
@@ -286,4 +331,13 @@ export function definirPerfil(planner: Planner, perfil: Partial<Planner["perfil"
 
 export function definirAjustes(planner: Planner, ajustes: Partial<Planner["ajustes"]>): Planner {
   return { ...planner, ajustes: { ...planner.ajustes, ...ajustes } };
+}
+
+/**
+ * Traz para o esquema atual um planner gravado por uma versão anterior do app.
+ * Do 1 para o 2 nada muda de forma — os campos novos são opcionais —, só o número.
+ */
+export function normalizarPlanner(planner: Planner): Planner {
+  if ((planner.versaoEsquema ?? 1) >= ESQUEMA_ATUAL) return planner;
+  return { ...planner, versaoEsquema: ESQUEMA_ATUAL };
 }

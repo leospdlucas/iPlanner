@@ -599,10 +599,12 @@ body::before {
 .grid {
   position: relative;
   flex: 0 0 auto;
-  /* A quantidade de faixas vem da régua escolhida (30 na da planilha, 38 de
-     meia em meia, 19 de hora em hora). Fixar 30 aqui fazia o clique cair na
-     linha errada quando a régua mudava. */
-  height: calc(var(--faixas, 30) * var(--row));
+  /* A altura da linha da grade é só da grade: divide a janela pelas faixas da
+     régua escolhida (36 na da planilha, 48 de meia em meia, 24 de hora em hora),
+     sem mexer na pauta do diário e das listas, que usam o --row da página. */
+  --row: clamp(18px, calc((100vh - 290px) / var(--faixas, 36)), 34px);
+  /* Fixar a quantidade aqui fazia o clique cair na linha errada ao trocar de régua. */
+  height: calc(var(--faixas, 36) * var(--row));
   border: 1px solid var(--rule-h);
   border-top: none;
   background: var(--paper);
@@ -2082,4 +2084,646 @@ dialog.painel .corpo {
   .app[data-vista="alternativo"] .page--right {
     display: none;
   }
+}
+
+/* ===================================================================== diário */
+/* A leitura: texto passado a limpo, sem pauta, como a folha copiada para o
+   caderno bom. A pauta fica só onde se escreve. */
+.pagina-diario {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.leituras-linha {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--rule-h);
+}
+.leituras {
+  display: flex;
+  gap: 16px;
+  margin: 10px 0 2px;
+  border-bottom: 1px solid var(--rule-h);
+  padding-bottom: 5px;
+}
+.leituras-linha .leituras {
+  border-bottom: none;
+}
+.leitura,
+.vizinhos a {
+  font-family: var(--serif);
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--ink-3);
+  text-decoration: none;
+  padding: 2px 0;
+}
+.leitura:hover,
+.vizinhos a:hover {
+  color: var(--ink);
+}
+.leitura[aria-current="page"] {
+  color: var(--ink);
+  box-shadow: 0 7px 0 -5px var(--acc);
+}
+.vizinhos {
+  display: flex;
+  gap: 14px;
+  padding-bottom: 5px;
+}
+.releitura {
+  font-family: var(--text);
+  font-size: 13px;
+  line-height: 1.62;
+  color: var(--ink);
+  max-width: 72ch;
+  padding: 4px 2px 10px;
+}
+.dia-relido {
+  margin-top: 20px;
+}
+.dia-relido header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 3px;
+  margin-bottom: 7px;
+  flex-wrap: wrap;
+}
+.dia-relido header .sc {
+  font-size: 10px;
+  color: var(--ink);
+}
+.dia-relido header .num,
+.linha-dia .num,
+.achados .num,
+.indice .num {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.dia-relido header .titulo {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 15px;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.dia-relido header .abrir,
+.releitura .escrever,
+.seguir {
+  font-family: var(--serif);
+  font-size: 11.5px;
+  font-style: italic;
+  color: var(--ink-3);
+  text-decoration: none;
+}
+.dia-relido header .abrir {
+  margin-left: auto;
+}
+.dia-relido header .abrir:hover,
+.releitura .escrever:hover,
+.seguir:hover {
+  color: var(--acc);
+}
+.dia-relido.vazio header .sc {
+  color: var(--ink-3);
+}
+.releitura .corpo p {
+  margin: 0 0 0.62em;
+}
+.sem-registro {
+  font-style: italic;
+  color: var(--ink-3);
+  margin: 2px 0 0;
+}
+.marcas {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.marcas li + li {
+  margin-top: 2px;
+}
+.marcas .marca {
+  font-family: var(--serif);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 8.5px;
+  font-weight: 600;
+  color: var(--acc);
+  margin-right: 7px;
+}
+.marcas .marca.adiado {
+  color: var(--ink-3);
+}
+.pe-da-semana {
+  margin-top: 26px;
+}
+.pe-da-semana ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 12.5px;
+}
+.pe-da-semana li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.pe-da-semana .estado {
+  margin-left: auto;
+  font-family: var(--serif);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 8.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.pe-da-semana li.adiado .estado {
+  color: var(--acc);
+}
+.acoes-diario {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-top: 12px;
+}
+/* Mês: capítulos */
+.capitulo {
+  margin-top: 18px;
+}
+.epigrafe {
+  margin: 10px 0 6px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--acc-soft);
+  font-style: italic;
+  color: var(--ink-2);
+}
+.epigrafe p {
+  margin: 0 0 0.4em;
+}
+.linha-dia {
+  border-bottom: 1px solid var(--rule);
+}
+.linha-dia summary {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 5px 0 4px;
+  cursor: pointer;
+  list-style: none;
+  min-width: 0;
+}
+.linha-dia summary::-webkit-details-marker {
+  display: none;
+}
+.linha-dia summary b {
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.linha-dia summary .primeira {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  min-width: 0;
+}
+.linha-dia[open] summary .primeira {
+  visibility: hidden;
+}
+.linha-dia .corpo {
+  padding: 2px 0 10px;
+}
+.capitulo .seguir {
+  display: inline-block;
+  margin-top: 6px;
+}
+/* Tudo: sumário e busca */
+.busca {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 14px 0 4px;
+  border-bottom: 1px solid var(--rule-h);
+}
+.busca .sc {
+  font-size: 9px;
+  color: var(--ink-3);
+}
+.busca input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-family: var(--text);
+  font-size: 14px;
+  color: var(--ink);
+  padding: 6px 0 5px;
+}
+.busca:focus-within {
+  border-bottom-color: var(--acc);
+}
+.indice,
+.achados {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.indice a {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 0 4px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.indice .nome {
+  font-family: var(--serif);
+  font-size: 15px;
+}
+.indice .pontos {
+  flex: 1;
+  border-bottom: 1px dotted var(--edge);
+  transform: translateY(-4px);
+}
+.indice a:hover .nome {
+  color: var(--acc);
+}
+.contagem {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-3);
+  margin: 8px 0 0;
+}
+.achados a {
+  display: grid;
+  gap: 1px;
+  padding: 7px 0 6px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.achados a:hover .trecho {
+  color: var(--ink);
+}
+.achados mark {
+  background: none;
+  color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--acc);
+}
+.indice + .seguir {
+  display: inline-block;
+  margin-top: 12px;
+}
+/* A folha de escrever cresce com o texto (ver FolhaPautada). */
+.sheet.folha {
+  display: flex;
+  flex-direction: column;
+}
+.sheet.folha textarea {
+  position: relative;
+  inset: auto;
+  flex: 1 0 auto;
+  height: auto;
+  min-height: calc(var(--linhas, 20) * var(--row));
+  overflow: hidden;
+}
+.so-impressao,
+.so-celular {
+  display: none;
+}
+@media (max-width: 860px) {
+  .so-celular {
+    display: block;
+  }
+  /* Abaixo de 16px o iPhone dá zoom ao tocar no campo. */
+  .sheet textarea,
+  .busca input {
+    font-size: 16px;
+  }
+  .releitura {
+    font-size: 14.5px;
+  }
+}
+/* A divisória "Diário" ganha a ponta da fita quando há semana para reler. */
+.tab.tem-fita::after,
+.mtab.tem-fita::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 13px;
+  background: var(--acc);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 4px), 0 100%);
+}
+.tab.tem-fita::after {
+  top: -2px;
+  left: 5px;
+}
+.mtab {
+  position: relative;
+}
+.mtab.tem-fita::after {
+  top: -1px;
+  right: 5px;
+}
+.aviso-releitura {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-left: 2px solid var(--acc);
+  background: var(--fill);
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.aviso-releitura:hover {
+  color: var(--ink);
+}
+@media print {
+  @page diario {
+    size: A4 portrait;
+    margin: 16mm 18mm;
+  }
+  .page:has(.pagina-diario) {
+    page: diario;
+    break-inside: auto;
+    border: none;
+  }
+  .leituras,
+  .leituras-linha,
+  .busca,
+  .acoes-diario,
+  .dia-relido header .abrir,
+  .releitura .escrever,
+  .capitulo .seguir,
+  .sheet.folha textarea,
+  .sheet.folha .margem {
+    display: none !important;
+  }
+  .so-impressao {
+    display: block;
+  }
+  .texto-impresso {
+    white-space: pre-wrap;
+    font-family: var(--text);
+    font-size: 11pt;
+    line-height: 1.55;
+    padding: 6px 0;
+  }
+  .sheet.folha {
+    background: none;
+    border: none;
+    min-height: 0;
+  }
+  .dia-relido,
+  .linha-dia {
+    break-inside: avoid-page;
+  }
+  .dia-relido header {
+    break-after: avoid;
+  }
+}
+/* O título do dia: escrito à mão sob o nome do dia, sem caixa. */
+.titulo-do-dia {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 2px;
+  border: 0;
+  border-bottom: 1px dotted transparent;
+  outline: none;
+  background: transparent;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--ink-2);
+  padding: 0 0 1px;
+}
+.titulo-do-dia::placeholder {
+  color: var(--ink-3);
+  opacity: 0.55;
+}
+.titulo-do-dia:hover,
+.titulo-do-dia:focus {
+  border-bottom-color: var(--rule-h);
+}
+.titulo-do-dia:focus {
+  color: var(--ink);
+}
+.cabeca-do-diario {
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--rule);
+}
+.cabeca-do-diario .titulo-do-dia {
+  font-size: 17px;
+}
+@media print {
+  .titulo-do-dia::placeholder {
+    color: transparent;
+  }
+}
+
+/* =============================================================== recorrência */
+/* A marca de "se repete": discreta, no canto, na cor da tinta apagada. */
+.blk .rec {
+  position: absolute;
+  right: 5px;
+  top: 2px;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--ink-3);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.blk.sel .rec {
+  display: none;
+}
+.toolbar button.repete.on {
+  color: var(--ink-2);
+}
+.fora-do-dia {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-top: 8px;
+  padding: 5px 9px;
+  border-left: 2px solid var(--acc-soft);
+  background: var(--fill);
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+.fora-do-dia .sc {
+  font-size: 8.5px;
+  color: var(--ink-3);
+}
+.fora-do-dia .item b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.fora-do-dia .num {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-3);
+}
+.fora-do-dia em {
+  color: var(--ink-3);
+}
+.elo {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-style: italic;
+  color: var(--acc);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.aviso {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.aviso .elo {
+  font-family: var(--serif);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  color: var(--on-slate);
+}
+.botao:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* O diálogo "Repetir" */
+.repeticao .segmentos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--rule-h);
+  background: var(--paper-2);
+}
+.repeticao .segmentos button,
+.repeticao .dias-da-semana button {
+  font-family: var(--serif);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--rule-h);
+  padding: 8px 4px 7px;
+  cursor: pointer;
+}
+.repeticao .segmentos button:last-child {
+  border-right: none;
+}
+.repeticao .segmentos button[aria-checked="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--acc);
+}
+.repeticao .dias-da-semana {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  border: 1px solid var(--rule-h);
+  background: var(--paper-2);
+}
+.repeticao .dias-da-semana button:last-child {
+  border-right: none;
+}
+.repeticao .dias-da-semana button[aria-pressed="true"] {
+  background: var(--slate);
+  color: #fff;
+}
+.repeticao .campo-linha {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.repeticao .campo-linha > span {
+  min-width: 52px;
+}
+.repeticao .unidade {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.repeticao .opcao {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.repeticao .proximas {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  background: var(--fill);
+  border-left: 2px solid var(--acc);
+}
+.repeticao .proximas .sc {
+  font-size: 9px;
+  color: var(--ink);
+}
+.repeticao .proximas .num {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.repeticao .acoes-da-serie {
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+}
+@media (max-width: 860px) {
+  .grid {
+    --row: 27px;
+  }
+  .fora-do-dia {
+    font-size: 13px;
+  }
+}
+@media print {
+  .grid {
+    --row: calc(150mm / var(--faixas, 36));
+  }
+  .fora-do-dia,
+  .aviso {
+    display: none !important;
+  }
+}
+.busca input::-webkit-search-cancel-button {
+  display: none;
+}
+.repeticao select.botao {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-family: var(--mono);
+  font-size: 12px;
 }

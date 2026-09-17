@@ -144,18 +144,61 @@ até 00h. ("Xh" é texto; os ":30" são hora formatada `h:mm`.)
 ### 2.2 Navegação
 
 Unidade = a semana (segunda → domingo). Cabeçalho com nome de quem planeja, intervalo da semana,
-‹ › e **Hoje**. Abas: `Metas` · `Seg`…`Dom` (com o dia do mês, hoje marcado) · `Panorama`.
-Rotas: `/semana/[segunda-ISO]/metas`, `/semana/[segunda-ISO]/[dia]`, `/semana/[segunda-ISO]/panorama`.
+‹ › e **Hoje**. Abas: `Metas` · `Seg`…`Dom` (com o dia do mês, hoje marcado) · `Panorama` ·
+`Diário`. Rotas: `/semana/[segunda-ISO]/metas`, `/…/[dia]`, `/…/panorama`, `/…/diario`
+(com `#semana`, `#mes` ou `#tudo` escolhendo a leitura).
 Atalhos: `[` `]` trocam de dia, `H` vai para hoje, `Ctrl+Z`/`Ctrl+Shift+Z` desfazem/refazem.
+
+**O dia do planner vai das 04h às 04h.** Quem escreve depois da meia-noite ainda está no dia que
+começou: à 01h de sábado, "Hoje", a linha do agora, a abertura do app e o diário são os da sexta.
+A data só é calculada no aparelho (o servidor roda em UTC, e no primeiro desenho ela ainda não
+existe) — senão a página chegaria pronta com outro dia.
 
 ### 2.3 Página de dia
 
-`Mês:` e `Dia:` automáticos; grade de 30 horários; colunas `Planejamento Diário` e
-`Planejamento Alternativo`. Arrastar cria bloco (= mesclar), alças redimensionam, arrastar o
-corpo move (inclusive entre colunas), `Enter` edita, setas movem, `Shift`+setas esticam. Estados:
-**feito**, **não fiz** (pede o motivo e escreve a linha no diário) e **adiado** (abre pendência
-na semana). Linha do **agora** no dia de hoje. Tintas de categoria opcionais. Rotina: salvar o
-dia como rotina, aplicar, copiar para outro dia, limpar. Ao lado, **Anotações / Diário**.
+`Mês:` e `Dia:` automáticos, com um **título do dia** opcional escrito à mão logo abaixo
+("batismo do Pedro"); grade das **24 horas do dia do planner**, das 04h às 04h; colunas
+`Planejamento Diário` e `Planejamento Alternativo`. Arrastar cria bloco (= mesclar), alças
+redimensionam, arrastar o corpo move (inclusive entre colunas), `Enter` edita, setas movem,
+`Shift`+setas esticam. Estados: **feito**, **não fiz** (pede o motivo e escreve a linha no diário)
+e **adiado** (abre pendência na semana). Linha do **agora** no dia em curso, e ao abrir a grade
+rola até ele. Tintas de categoria opcionais. Rotina: salvar o dia como rotina, aplicar, copiar
+para outro dia, limpar (o que se repete fica). Ao lado, **Anotações / Diário**.
+
+Réguas: "como na planilha" = as 30 faixas originais no meio (meia em meia das 9h às 21h) e o
+resto de hora em hora, 36 no total; as outras duas cobrem 04h–04h de meia em meia (48) ou de hora
+em hora (24).
+
+### 2.3.1 Compromissos que se repetem
+
+Um bloco vira série pelo botão **Repetir** da barra: todo dia / toda semana (nos dias escolhidos) /
+todo mês (no dia N ou no 1º…último dia-da-semana), a cada N, com fim opcional. O diálogo mostra as
+**próximas quatro datas** antes de confirmar.
+
+- As ocorrências **não são gravadas**: cada dia é montado na hora (ver 3.3). Mudar a série muda os
+  dias seguintes de uma vez.
+- **Editar um dia só** é editar o bloco na grade daquele dia: horário, texto, tinta e a marca
+  ficam só ali; o resto continua vindo da série.
+- **Apagar** (Delete) pula só aquele dia, com aviso e desfazer; o que não aparece fica listado em
+  *Fora deste dia*, com "trazer de volta" (também quando o horário está ocupado).
+- **Deste dia em diante** guarda uma versão nova: o passado fica como foi.
+- **Parar de repetir a partir deste dia** encerra a série sem apagar o que já aconteceu.
+
+### 2.3.2 Diário (releitura)
+
+A divisória `Diário` relê o que foi escrito nas páginas "Anotações / Diário" — nada é copiado, o
+compilado é montado na hora.
+
+- **Semana**: os sete dias passados a limpo (dia, data, título e texto), as linhas "não fiz" com o
+  motivo e os adiados reunidos, e ao pé os compromissos da semana. Ao lado, a folha
+  **Avaliação da semana**. Imprime em A4 retrato e baixa em `.txt`.
+- **Mês**: as semanas do mês (regra da quinta-feira) como capítulos, a avaliação abrindo cada um e
+  os dias em linhas que abrem ao toque.
+- **Tudo**: sumário por mês em linhas de índice e **busca** que ignora acentos e maiúsculas, no
+  título, no diário e na avaliação.
+- **A fita**: quando a semana fecha (o domingo tem registro, ou já é segunda) e ainda não foi
+  relida, a divisória ganha a ponta da fita e Metas mostra uma linha. Abrir a releitura apaga a
+  fita em todos os aparelhos. Nunca acumula e nunca notifica.
 
 ### 2.4 Página de metas
 
@@ -178,44 +221,83 @@ semana ao lado. Clicar num bloco abre o dia.
 - **Exportar `.xlsx`**: 8 abas com os mesmos nomes, larguras, mesclagens, moldura #333F50,
   faixas #D0CECE, metas #F2F2F2, bordas finas, Calibri 11 (22 para bloco grande com texto
   curto), paisagem com `fitToPage`. Nome do arquivo no padrão do usuário
-  (`seg_4Mai_dom_10Mai_Rani.xlsx`).
-- **Importar `.xlsx`**: lê tanto essa exportação quanto os arquivos originais — mesclagens de
-  C:G e H:K viram blocos, coluna N vira o diário, a aba de metas preenche todas as seções, e o
-  "0" das fórmulas é ignorado. Sem data em "Dia:", a semana é a que estiver aberta (com aviso).
-- **Backup** JSON e **impressão** A4 paisagem (uma página por painel).
+  (`seg_4Mai_dom_10Mai_Rani.xlsx`). A aba de um dia nasce com as 30 linhas originais e ganha
+  linhas **só quando o dia precisa**: 4h–6h e 1h–3h quando há bloco ali, e uma divisão a mais
+  quando um bloco começa ou termina no meio de uma linha (sem isso, dois blocos que começassem na
+  mesma linha disputavam a célula e um sumia). Os compromissos que se repetem saem como blocos, o
+  título do dia vai junto do `Dia:`, e o diário que passa das linhas disponíveis vai inteiro para
+  a última célula.
+- **Importar `.xlsx`**: lê tanto essa exportação quanto os arquivos originais. Os horários saem do
+  **rótulo da coluna B** (texto, número de hora do Excel ou data de 1899 lida em UTC), e não de um
+  índice fixo; mesclagens de C:G e H:K viram blocos, a coluna N vira o diário, a aba de metas
+  preenche todas as seções e o "0" das fórmulas é ignorado. Ao entrar, a semana **junta** em vez de
+  substituir: títulos, pulos e a avaliação ficam, e um bloco igual a uma ocorrência volta como a
+  própria ocorrência. Sem data em "Dia:", a semana é a que estiver aberta (com aviso).
+- **Backup** JSON, **`.txt`** do diário e **impressão**: A4 paisagem no planner, A4 retrato no
+  Diário.
 
 ### 2.7 Sincronismo entre aparelhos
 
 Sem conta: o pareamento é por **chave** (160 bits, alfabeto sem letras ambíguas, em grupos de
-quatro). O servidor guarda o planner sob a **impressão** SHA-256 da chave — nunca a chave —, o
-que significa que um vazamento do banco não abre os planners e que o servidor não sabe de quem é
-o que guarda.
+quatro). O servidor guarda o planner sob a **impressão** SHA-256 da chave — nunca a chave. Isso
+impede que quem vê o banco grave no planner de alguém ou saiba de quem ele é, mas **não esconde o
+conteúdo**: o planner fica em `jsonb` legível. Cifrar no aparelho com uma chave derivada da chave
+de pareamento (AES-GCM) é o próximo passo, e é pré-requisito para tratar o diário como privado no
+servidor.
 
 Mesclagem por item, não por arquivo: cada entidade tem `atualizadoEm` e cada remoção deixa uma
 lápide (`removidos: id → quando`). O carimbo é posto num lugar só (`src/lib/sincronia/carimbo.ts`),
 comparando o planner antes e depois de cada edição — o domínio segue puro e sem relógio. Regras:
-entre duas versões da mesma coisa vence a de carimbo mais novo; uma lápide só apaga se for mais
-nova que a última edição do item (assim, reescrever depois de apagar traz o item de volta);
-lápides com mais de 60 dias são podadas.
+
+- entre duas versões da mesma coisa vence a de carimbo mais novo; empate com conteúdo diferente é
+  desempatado do mesmo jeito nos dois aparelhos (nunca "fica com o local", que não converge);
+- uma lápide só apaga se for mais nova que a última edição do item (assim, reescrever depois de
+  apagar traz o item de volta); lápides com mais de 60 dias são podadas, **menos** as de ocorrência
+  de recorrência (id determinístico: se expirassem, uma edição velha voltaria);
+- o carimbo nunca anda para trás numa mesma coisa (é no mínimo um a mais que o anterior e que a
+  lápide dela): num aparelho com o relógio atrasado, reescrever depois de apagar ainda vence;
+- cada nível parte dos **dois lados**, então um campo que esta versão não conhece passa intacto;
+- a série tem carimbo **por versão**, e `ate` e "apagada" têm o seu: "mudar de outubro em diante"
+  num aparelho e "parar em dezembro" no outro somam, em vez de um apagar o outro.
 
 Gravação com versão otimista: o aparelho manda a versão que leu; se o servidor já estiver à
 frente, responde 409 com o conteúdo atual e o navegador mescla e tenta de novo (até 3 vezes).
+Buscar manda também a versão que o aparelho já tem: sem novidade, o servidor responde
+`{ inalterado: true }` em vez do planner inteiro. O planner carrega `versaoEsquema`; o servidor
+recusa com **426** gravar um esquema mais velho do que o guardado — é o que impede um aparelho com
+o app desatualizado (que não conhece os campos novos) de podá-los no servidor antes de se atualizar.
 Gatilhos: ao abrir, ao voltar o foco, quando a rede volta, a cada 20 s e 2,5 s depois de cada
-edição. O estado aparece na barra do app (sincronizado / sincronizando / sem rede / parada).
+edição. O que a pessoa digita **durante** a rodada não se perde: o resultado é juntado de novo com
+o planner do momento. O estado aparece na barra do app (sincronizado / sincronizando / sem rede /
+parada).
 
 ### 2.8 Ajustes
 
 Nome de quem planeja · rótulo da dupla · régua de horários (como na planilha / meia em meia /
-de hora em hora) · **tamanho da letra (80%–180%, escala tudo junto)** · tema (sistema / claro /
-escuro) · sincronismo entre aparelhos (chave) · exportar-importar planilha · imprimir · backup ·
-versão.
+de hora em hora, todas cobrindo as 24h do dia do planner) · **tamanho da letra (80%–180%, escala
+tudo junto)** · tema (sistema / claro / escuro) · sincronismo entre aparelhos (chave, com o aviso
+de que o conteúdo ainda vai legível ao servidor) · exportar-importar planilha · imprimir · backup
+(com o aviso de que leva o diário em texto aberto) · versão.
 
 ### 2.9 Versão e atualização
 
 `src/lib/versao.ts` com `VERSAO` semver + comparação numérica testada; `/api/versao` dinâmica
 sem cache; `VerificadorDeVersao` consulta ao abrir, ao focar, ao voltar a ficar visível e a cada
 5 min — se o servidor estiver à frente, limpa o cache do PWA e recarrega, com guarda de sessão
-contra laço.
+contra laço. **Mexeu no código, sobe a versão** aqui e no `package.json`: é o número que dispara a
+atualização nos aparelhos (e, desde a 1.2.0, `versaoEsquema` é o que protege os dados enquanto um
+aparelho ainda não se atualizou).
+
+### 2.10 O que ainda não existe
+
+- **Compartilhar compromisso com outra pessoa** (a dupla). Hoje o sincronismo é só entre os
+  aparelhos de quem tem a mesma chave: quem entra com a chave vê o planner inteiro, diário
+  incluído. O caminho desenhado é um segundo documento — só dos compromissos combinados —, com uma
+  **chave da dupla** própria, impressão `iplanner-dupla:` (nunca a mesma da chave pessoal) e a
+  mesma rota de sincronia; a recorrência já é uma entidade autocontida e mantém o id ao ser
+  compartilhada, então pulos, edições de um dia e marcas continuam pessoais de cada lado.
+- **Cifrar no aparelho** antes de enviar (ver 2.7).
+- Resumo do diário por IA, notificações e qualquer envio do texto para fora do aparelho.
 
 ---
 
@@ -233,27 +315,50 @@ Vitest · playwright-core com o Edge do sistema para conferências visuais e de 
 type DataISO = string;   // "2020-05-07"
 type SemanaId = string;  // a segunda-feira: "2020-05-04"
 type MesId = string;     // "2020-05"
-type Minutos = number;   // desde 00:00; a faixa "00h" é 1440–1500
+type Minutos = number;   // desde 00:00 da data; o dia vai de 240 (04h) a 1680 (04h do dia seguinte)
 
 interface Bloco { id; faixa: "diario" | "alternativo"; inicio: Minutos; fim: Minutos;
-  texto: string; estado?: "feito" | "nao-feito" | "adiado"; motivo?: string; tinta?: Tinta }
-interface Dia { data: DataISO; blocos: Bloco[]; diario: string; rotinaAplicada?: boolean }
+  texto: string; estado?: "feito" | "nao-feito" | "adiado"; motivo?: string; tinta?: Tinta;
+  // ocorrência de uma série: id `${recorrencia}@${data}`, e o que foi mudado só neste dia
+  recorrenciaId?: string; sobrescreve?: { horario?: true; texto?: true; tinta?: true } }
+interface Dia { data: DataISO; blocos: Bloco[]; diario: string; titulo?: string;
+  rotinaAplicada?: boolean; pulos?: Record<string, { ativo: boolean; em?: Carimbo }> }
 interface Semana { id; cabecalho; compromissos; metasEPlanos; metaSemanal; adiados;
-  outrasMetas; tarefas; dias: Record<DataISO, Dia> }
-interface Planner { versaoEsquema: 1; perfil; ajustes; rotina; metasMensais; semanas }
+  outrasMetas; tarefas; avaliacao?: string; dias: Record<DataISO, Dia> }
+interface VersaoDaRecorrencia { id: DataISO; desde: DataISO; faixa; inicio; fim; texto; tinta?;
+  regra: RegraDeRepeticao }        // unica | diaria | semanal | mensal (dia ou posição)
+interface Recorrencia { id; versoes: VersaoDaRecorrencia[]; ate?: DataISO | null;
+  apagada?: boolean; removidos?: Record<DataISO, Carimbo> }
+interface Planner { versaoEsquema: number; perfil; ajustes; rotina; metasMensais; semanas;
+  recorrencias?: Recorrencia[]; diarioRelidoAte?: SemanaId }
 ```
 
-Os tipos completos estão em `src/lib/dominio/tipos.ts`.
+Os tipos completos estão em `src/lib/dominio/tipos.ts`. `versaoEsquema` é **2** desde a 1.2.0
+(título do dia, avaliação, recorrências e dia de 24h).
 
 ### 3.3 Regras
 
 - Horários guardados em **minutos**, não em índice de linha: trocar a régua não perde bloco.
+- **O dia efetivo** (`src/lib/dominio/recorrencias.ts`) é o que a tela, o Panorama, o Diário e a
+  exportação leem: os blocos gravados do dia mais uma ocorrência por recorrência que acontece
+  nele. Uma ocorrência some do dia quando foi pulada, quando já existe um bloco gravado no mesmo
+  horário (o gravado vence) ou quando outra série chegou antes — e nesses casos ela aparece em
+  *Fora deste dia*. A ordem entre séries é a mesma em todos os aparelhos (primeira data, depois id).
+- Toda edição de bloco passa por `atualizarDiaEfetivo`: as funções puras de sempre rodam sobre o
+  dia efetivo e o resultado é decomposto — grava-se só a marca e os campos mudados naquele dia;
+  voltar ao que a série diz apaga o registro do dia.
+- **Desfazer** não volta a uma foto do planner: o histórico guarda passos (antes, depois) e o
+  Ctrl+Z aplica o inverso **sobre o planner de agora** (`src/lib/estado/reverter.ts`). O que chegou
+  de outro aparelho no meio do caminho fica; carimbos e lápides são recalculados depois.
 - **Mês de uma semana = mês da quinta-feira** (regra ISO), para a semana que atravessa a virada
   contar uma vez só e a soma mensal fechar.
 - Realizados da semana = compromissos realizados; adiados = compromissos adiados + blocos
   marcados como adiados naquela semana.
-- Ao abrir uma semana pela primeira vez: cria os 7 dias, aplica a rotina nos dias intocados e
-  herda os adiados não resolvidos da semana anterior mais recente.
+- Ao abrir uma semana pela primeira vez: cria os 7 dias, aplica a rotina nos dias intocados (sem
+  cobrir um compromisso que se repete) e herda os adiados não resolvidos da semana anterior mais
+  recente. Os blocos de rotina e os adiados herdados têm **id derivado da data**, não do acaso:
+  dois aparelhos que abrem a mesma semana antes de sincronizar criam a mesma coisa, e a junção não
+  duplica.
 - Blocos da mesma coluna nunca se sobrepõem: mover ou redimensionar apara no vizinho.
 - Desfazer/refazer com ≥100 passos; edições de texto seguidas contam como um passo só.
 - Persistência com gravação adiada; sair da página força a gravação pendente.

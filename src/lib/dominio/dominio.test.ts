@@ -11,6 +11,7 @@ import {
 } from "./blocos";
 import {
   diaDaSemanaISO,
+  diaEmCurso,
   diasDaSemana,
   intervaloCurtoDaSemana,
   lerDataBR,
@@ -20,7 +21,15 @@ import {
   slugDoDia,
   somarSemanas,
 } from "./datas";
-import { FAIXAS_PLANILHA, encaixarIntervalo, quantidadeDeFaixas, rotuloDeMinutos } from "./horarios";
+import {
+  FAIXAS_DA_PLANILHA_ORIGINAL,
+  FAIXAS_HORA,
+  FAIXAS_MEIA_HORA,
+  FAIXAS_PLANILHA,
+  encaixarIntervalo,
+  quantidadeDeFaixas,
+  rotuloDeMinutos,
+} from "./horarios";
 import { contarSemana, indicadoresDaSemana } from "./indicadores";
 import { adicionarCompromisso, definirEstadoDoCompromisso, definirTextoDoCompromisso } from "./metas";
 import {
@@ -54,16 +63,35 @@ function diaDe(planner: Planner, data = QUINTA): Dia {
 
 describe("régua de horários", () => {
   it("tem as 30 faixas da planilha, de 7h às 00h", () => {
-    expect(FAIXAS_PLANILHA).toHaveLength(30);
-    expect(FAIXAS_PLANILHA[0]).toMatchObject({ inicio: 420, fim: 480, rotulo: "7h" });
-    expect(FAIXAS_PLANILHA[2]).toMatchObject({ inicio: 540, rotulo: "9h" });
-    expect(FAIXAS_PLANILHA[3]).toMatchObject({ inicio: 570, rotulo: "09:30" });
-    expect(FAIXAS_PLANILHA[26]).toMatchObject({ inicio: 21 * 60, rotulo: "21h" });
-    expect(FAIXAS_PLANILHA[29]).toMatchObject({ inicio: 1440, fim: 1500, rotulo: "00h" });
+    expect(FAIXAS_DA_PLANILHA_ORIGINAL).toHaveLength(30);
+    expect(FAIXAS_DA_PLANILHA_ORIGINAL[0]).toMatchObject({ inicio: 420, fim: 480, rotulo: "7h" });
+    expect(FAIXAS_DA_PLANILHA_ORIGINAL[2]).toMatchObject({ inicio: 540, rotulo: "9h" });
+    expect(FAIXAS_DA_PLANILHA_ORIGINAL[3]).toMatchObject({ inicio: 570, rotulo: "09:30" });
+    expect(FAIXAS_DA_PLANILHA_ORIGINAL[26]).toMatchObject({ inicio: 21 * 60, rotulo: "21h" });
+    expect(FAIXAS_DA_PLANILHA_ORIGINAL[29]).toMatchObject({ inicio: 1440, fim: 1500, rotulo: "00h" });
+  });
+
+  it("no app, cobre as 24 horas do dia do planner: das 04h às 04h", () => {
+    expect(FAIXAS_PLANILHA).toHaveLength(36);
+    expect(FAIXAS_PLANILHA.map((f) => f.rotulo).slice(0, 4)).toEqual(["4h", "5h", "6h", "7h"]);
+    expect(FAIXAS_PLANILHA.map((f) => f.rotulo).slice(-4)).toEqual(["00h", "1h", "2h", "3h"]);
+    expect(FAIXAS_PLANILHA[FAIXAS_PLANILHA.length - 1]?.fim).toBe(28 * 60);
+    expect(FAIXAS_PLANILHA.slice(3, 33)).toEqual(FAIXAS_DA_PLANILHA_ORIGINAL);
+    expect(FAIXAS_MEIA_HORA).toHaveLength(48);
+    expect(FAIXAS_HORA).toHaveLength(24);
+    expect(FAIXAS_HORA[0]?.inicio).toBe(240);
+  });
+
+  it("o dia em curso só vira às 04h", () => {
+    expect(diaEmCurso(new Date(2026, 8, 20, 1, 30))).toBe("2026-09-19");
+    expect(diaEmCurso(new Date(2026, 8, 20, 3, 59))).toBe("2026-09-19");
+    expect(diaEmCurso(new Date(2026, 8, 20, 4, 0))).toBe("2026-09-20");
+    // segunda à 01h ainda é o domingo — e a semana anterior
+    expect(semanaIdDe(diaEmCurso(new Date(2026, 8, 21, 1, 0)))).toBe("2026-09-14");
   });
 
   it("é de meia em meia hora só entre 9h e 21h", () => {
-    const meiasHoras = FAIXAS_PLANILHA.filter((f) => f.fim - f.inicio === 30);
+    const meiasHoras = FAIXAS_DA_PLANILHA_ORIGINAL.filter((f) => f.fim - f.inicio === 30);
     expect(meiasHoras).toHaveLength(24);
     expect(meiasHoras[0]?.inicio).toBe(540);
     expect(meiasHoras[meiasHoras.length - 1]?.fim).toBe(21 * 60);

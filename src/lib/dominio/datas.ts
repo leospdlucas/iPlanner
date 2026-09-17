@@ -10,6 +10,7 @@
 import { ptBR } from "date-fns/locale";
 import { format, parse } from "date-fns";
 
+import { VIRADA_DO_DIA } from "./horarios";
 import type { DataISO, DiaDaSemanaISO, MesId, SemanaId } from "./tipos";
 
 export const SLUGS_DIAS = [
@@ -68,14 +69,52 @@ export function ehDataISO(valor: string): boolean {
   return paraISO(d) === valor;
 }
 
+/** A data do calendário. Para "o dia que a pessoa está vivendo", use diaEmCurso. */
 export function hojeISO(agora: Date = new Date()): DataISO {
   return paraISO(agora);
+}
+
+/**
+ * O dia do planner: das 04h às 04h. À 01h da madrugada de sábado ainda é
+ * sexta — é a sexta que abre ao tocar em "Hoje", é nela que a linha do agora
+ * aparece e é nela que o diário daquela noite é escrito.
+ */
+export function diaEmCurso(agora: Date = new Date()): DataISO {
+  const minutos = agora.getHours() * 60 + agora.getMinutes();
+  const data = paraISO(agora);
+  return minutos < VIRADA_DO_DIA ? somarDias(data, -1) : data;
 }
 
 export function somarDias(data: DataISO, dias: number): DataISO {
   const d = deISO(data);
   d.setDate(d.getDate() + dias);
   return paraISO(d);
+}
+
+function emUTC(data: DataISO): number {
+  const [ano, mes, dia] = data.split("-").map(Number) as [number, number, number];
+  return Date.UTC(ano, mes - 1, dia);
+}
+
+/**
+ * Quantos dias de `de` até `ate` (negativo se `ate` vem antes). Em UTC de
+ * propósito: com horário de verão um dia local pode ter 23 ou 25 horas.
+ */
+export function diasEntre(de: DataISO, ate: DataISO): number {
+  return Math.round((emUTC(ate) - emUTC(de)) / 86_400_000);
+}
+
+/** Meses de calendário entre as duas datas (só ano e mês contam). */
+export function mesesEntre(de: DataISO, ate: DataISO): number {
+  const [anoDe, mesDe] = de.split("-").map(Number) as [number, number];
+  const [anoAte, mesAte] = ate.split("-").map(Number) as [number, number];
+  return (anoAte - anoDe) * 12 + (mesAte - mesDe);
+}
+
+/** 28 a 31. */
+export function ultimoDiaDoMes(data: DataISO): number {
+  const [ano, mes] = data.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(ano, mes, 0)).getUTCDate();
 }
 
 /** 1 = segunda … 7 = domingo. */

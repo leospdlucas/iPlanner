@@ -7,8 +7,12 @@
  * aparelho gravou nesse meio-tempo, o servidor recusa, devolve o que tem, e a
  * rodada recomeça com o material novo. Assim nada se perde, nem quando os dois
  * aparelhos escrevem ao mesmo tempo.
+ *
+ * Buscar não baixa o planner inteiro toda vez: o aparelho diz qual versão já
+ * tem, e o servidor só manda o conteúdo quando há algo novo.
  */
 
+import { ESQUEMA_ATUAL } from "@/lib/dominio/planner";
 import type { Planner } from "@/lib/dominio/tipos";
 import { iguais, mesclarPlanners } from "./mesclar";
 
@@ -31,14 +35,37 @@ interface RespostaDoServidor {
   planner: Planner | null;
 }
 
+/** O servidor tem dados de uma versão do app mais nova que esta: melhor não mexer. */
+export class AppDesatualizado extends Error {
+  constructor() {
+    super("há uma versão mais nova do app em outro aparelho — atualize este");
+    this.name = "AppDesatualizado";
+  }
+}
+
+/** O último estado do servidor que este aparelho viu (para não baixar de novo o que não mudou). */
+let ultimoVisto: { impressao: string; versao: number; planner: Planner } | null = null;
+
 async function buscar(impressao: string): Promise<RespostaDoServidor> {
-  const resposta = await fetch("/api/sincronia", {
-    method: "GET",
-    cache: "no-store",
-    headers: { "x-impressao": impressao },
-  });
+  const cabecalhos: Record<string, string> = { "x-impressao": impressao };
+  if (ultimoVisto?.impressao === impressao) cabecalhos["x-versao"] = String(ultimoVisto.versao);
+
+  const resposta = await fetch("/api/sincronia", { method: "GET", cache: "no-store", headers: cabecalhos });
   if (!resposta.ok) throw new Error(`o servidor respondeu ${resposta.status}`);
-  return (await resposta.json()) as RespostaDoServidor;
+  const corpo = (await resposta.json()) as RespostaDoServidor & { inalterado?: boolean };
+
+  if (corpo.inalterado && ultimoVisto?.impressao === impressao && ultimoVisto.versao === corpo.versao) {
+    return { versao: ultimoVisto.versao, planner: ultimoVisto.planner };
+  }
+  return { versao: corpo.versao, planner: corpo.planner };
+}
+
+function lembrar(impressao: string, versao: number, planner: Planner | null): void {
+  ultimoVisto = planner ? { impressao, versao, planner } : null;
+}
+
+export function esquecerUltimoVisto(): void {
+  ultimoVisto = null;
 }
 
 export async function sincronizar(
@@ -49,6 +76,9 @@ export async function sincronizar(
   let remoto = await buscar(impressao);
 
   for (let tentativa = 1; tentativa <= TENTATIVAS; tentativa += 1) {
+    if (remoto.planner && (remoto.planner.versaoEsquema ?? 1) > ESQUEMA_ATUAL) throw new AppDesatualizado();
+    lembrar(impressao, remoto.versao, remoto.planner);
+
     const mesclado = remoto.planner ? mesclarPlanners(local, remoto.planner, agora) : local;
     const mudouAqui = !iguais(mesclado, local);
 
@@ -65,9 +95,11 @@ export async function sincronizar(
 
     if (resposta.ok) {
       const { versao } = (await resposta.json()) as { versao: number };
+      lembrar(impressao, versao, mesclado);
       return { planner: mesclado, versao, mudouAqui, mandou: true };
     }
 
+    if (resposta.status === 426) throw new AppDesatualizado();
     if (resposta.status !== 409) throw new Error(`o servidor respondeu ${resposta.status}`);
 
     // Outro aparelho chegou primeiro: recomeça com o que ele gravou.
@@ -90,6 +122,7 @@ export function lerChaveGuardada(): string | null {
 }
 
 export function guardarChave(chave: string | null): void {
+  esquecerUltimoVisto();
   if (typeof localStorage === "undefined") return;
   try {
     if (chave) localStorage.setItem(CHAVE_GUARDADA, chave);
@@ -99,20 +132,5 @@ export function guardarChave(chave: string | null): void {
     }
   } catch {
     // Modo privado: o sincronismo vale só enquanto a aba estiver aberta.
-  }
-}
-
-export function lerVersaoGuardada(): number {
-  if (typeof localStorage === "undefined") return 0;
-  const bruto = Number(localStorage.getItem(VERSAO_GUARDADA) ?? 0);
-  return Number.isInteger(bruto) && bruto >= 0 ? bruto : 0;
-}
-
-export function guardarVersao(versao: number): void {
-  if (typeof localStorage === "undefined") return;
-  try {
-    localStorage.setItem(VERSAO_GUARDADA, String(versao));
-  } catch {
-    // idem
   }
 }

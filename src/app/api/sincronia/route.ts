@@ -1,12 +1,13 @@
-import { gravarPlanner, lerPlanner } from "@/lib/servidor/armazem";
+import { gravarPlanner, lerPlanner, lerVersao } from "@/lib/servidor/armazem";
 
 /**
  * O ponto de encontro dos aparelhos.
  *
  * A credencial é a impressão da chave (SHA-256), mandada no cabeçalho e nunca
- * na URL — endereço vai para log de servidor, cabeçalho não. O servidor não
- * sabe ler o que guarda: para ele, o planner é um JSON opaco identificado por
- * um hash.
+ * na URL — endereço vai para log de servidor, cabeçalho não. O servidor nunca
+ * vê a chave, mas o planner chega e fica em texto legível (jsonb): quem tiver
+ * acesso ao banco lê o conteúdo, só não sabe de quem é nem consegue gravar por
+ * cima. Cifrar no aparelho antes de enviar é o passo que falta.
  */
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,14 @@ function semCache(dados: unknown, status = 200): Response {
 export async function GET(pedido: Request): Promise<Response> {
   const impressao = impressaoDoPedido(pedido);
   if (!impressao) return semCache({ erro: "impressão inválida" }, 400);
+
+  // O aparelho diz que versão já tem: se é a mesma, não há por que mandar o
+  // planner inteiro (que, com anos de diário, passa de um megabyte).
+  const versaoConhecida = Number(pedido.headers.get("x-versao") ?? NaN);
+  if (Number.isInteger(versaoConhecida) && versaoConhecida > 0) {
+    const versao = await lerVersao(impressao);
+    if (versao === versaoConhecida) return semCache({ versao, inalterado: true });
+  }
 
   const guardado = await lerPlanner(impressao);
   if (!guardado) return semCache({ versao: 0, planner: null });
@@ -58,6 +67,11 @@ export async function PUT(pedido: Request): Promise<Response> {
   }
 
   const resultado = await gravarPlanner(impressao, versaoEsperada, corpo.planner);
+  if (!resultado.ok && resultado.esquemaVelho) {
+    // 426: o aparelho está com o app desatualizado. Gravar descartaria campos que
+    // ele não conhece; ele se atualiza sozinho em seguida e sincroniza então.
+    return semCache({ erro: "atualize o app neste aparelho" }, 426);
+  }
   if (!resultado.ok) {
     // 409: outro aparelho gravou primeiro. Devolve o que existe para o
     // navegador mesclar e tentar de novo — ninguém perde o que escreveu.

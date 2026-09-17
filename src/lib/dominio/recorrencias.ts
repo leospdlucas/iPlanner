@@ -48,7 +48,7 @@ export function idDaOcorrencia(recorrenciaId: string, data: DataISO): string {
 }
 
 export function novoIdDeRecorrencia(): string {
-  // Vai circular entre aparelhos (e um dia entre duas pessoas): nada de colisão.
+  // Circula entre os aparelhos: nada de colisão.
   const aleatorio =
     typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : novoId("x");
   return `rec-${aleatorio}`;
@@ -67,8 +67,6 @@ function diaDaSemanaValido(valor: unknown): valor is DiaDaSemanaISO {
 export function regraValida(regra: RegraDeRepeticao | undefined): boolean {
   if (!regra) return false;
   switch (regra.tipo) {
-    case "unica":
-      return true;
     case "diaria":
       return inteiroPositivo(regra.intervalo);
     case "semanal":
@@ -133,10 +131,8 @@ function modulo(valor: number, divisor: number): number {
  * (e não por dias/7): assim dividir a série numa data de ocorrência nunca muda as
  * datas seguintes.
  */
-function regraAconteceEm(regra: RegraDeRepeticao, desde: DataISO, data: DataISO, primeira: DataISO): boolean {
+function regraAconteceEm(regra: RegraDeRepeticao, desde: DataISO, data: DataISO): boolean {
   switch (regra.tipo) {
-    case "unica":
-      return data === primeira;
     case "diaria":
       return modulo(diasEntre(desde, data), regra.intervalo) === 0;
     case "semanal": {
@@ -163,7 +159,7 @@ export function ocorreEm(recorrencia: Recorrencia, data: DataISO): VersaoDaRecor
   if (recorrencia.ate && data > recorrencia.ate) return null;
   const versao = versaoVigente(recorrencia, data);
   if (!versaoValida(versao)) return null;
-  return regraAconteceEm(versao.regra, versao.desde, data, primeira) ? versao : null;
+  return regraAconteceEm(versao.regra, versao.desde, data) ? versao : null;
 }
 
 /** As próximas datas a partir de `desde` (inclusive) — para o diálogo mostrar o que vai acontecer. */
@@ -495,7 +491,7 @@ export function criarRecorrencia(
   // a partir do que vier depois: a data do bloco ou hoje.
   const ancora: Recorrencia = { id, versoes: [{ id: data, desde: data, ...campos }] };
   const inicioDaBusca = data < opcoes.hoje ? opcoes.hoje : data;
-  const desde = regra.tipo === "unica" ? data : proximasDatas(ancora, inicioDaBusca, 1, 800)[0];
+  const desde = proximasDatas(ancora, inicioDaBusca, 1, 800)[0];
   if (!desde) return null;
   if (opcoes.ate && opcoes.ate < desde) return null;
 
@@ -711,8 +707,6 @@ export function nomeDoDiaDaSemanaISO(dia: DiaDaSemanaISO): string {
 /** "Toda semana, aos domingos" · "A cada 2 semanas, às segundas e quartas" · "Todo 1º domingo do mês". */
 export function descreverRegra(regra: RegraDeRepeticao): string {
   switch (regra.tipo) {
-    case "unica":
-      return "Só neste dia";
     case "diaria":
       return regra.intervalo === 1 ? "Todo dia" : `A cada ${regra.intervalo} dias`;
     case "semanal": {

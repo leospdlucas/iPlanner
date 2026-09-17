@@ -290,14 +290,12 @@ aparelho ainda não se atualizou).
 
 ### 2.10 O que ainda não existe
 
-- **Compartilhar compromisso com outra pessoa** (a dupla). Hoje o sincronismo é só entre os
-  aparelhos de quem tem a mesma chave: quem entra com a chave vê o planner inteiro, diário
-  incluído. O caminho desenhado é um segundo documento — só dos compromissos combinados —, com uma
-  **chave da dupla** própria, impressão `iplanner-dupla:` (nunca a mesma da chave pessoal) e a
-  mesma rota de sincronia; a recorrência já é uma entidade autocontida e mantém o id ao ser
-  compartilhada, então pulos, edições de um dia e marcas continuam pessoais de cada lado.
 - **Cifrar no aparelho** antes de enviar (ver 2.7).
 - Resumo do diário por IA, notificações e qualquer envio do texto para fora do aparelho.
+
+**Fora do escopo por decisão do usuário (17/09/2026):** compartilhar compromisso com outra pessoa.
+O planner é de uma pessoa só; o sincronismo existe para os aparelhos dela. Nada no modelo de dados
+é mantido "de reserva" para isso.
 
 ---
 
@@ -326,7 +324,7 @@ interface Dia { data: DataISO; blocos: Bloco[]; diario: string; titulo?: string;
 interface Semana { id; cabecalho; compromissos; metasEPlanos; metaSemanal; adiados;
   outrasMetas; tarefas; avaliacao?: string; dias: Record<DataISO, Dia> }
 interface VersaoDaRecorrencia { id: DataISO; desde: DataISO; faixa; inicio; fim; texto; tinta?;
-  regra: RegraDeRepeticao }        // unica | diaria | semanal | mensal (dia ou posição)
+  regra: RegraDeRepeticao }        // diaria | semanal | mensal (dia do mês ou posição)
 interface Recorrencia { id; versoes: VersaoDaRecorrencia[]; ate?: DataISO | null;
   apagada?: boolean; removidos?: Record<DataISO, Carimbo> }
 interface Planner { versaoEsquema: number; perfil; ajustes; rotina; metasMensais; semanas;

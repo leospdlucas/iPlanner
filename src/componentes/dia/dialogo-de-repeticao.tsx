@@ -73,8 +73,8 @@ export function DialogoDeRepeticao({ data, bloco, aoFechar }: Props) {
   const ehUltimaSemanaDoMes = diaDoMes + 7 > ultimoDiaDoMes(data);
   const regraInicial: RegraDeRepeticao = versao?.regra ?? { tipo: "semanal", intervalo: 1, dias: [diaDaSemanaISO(data)] };
 
-  const [tipo, definirTipo] = useState<Tipo>(regraInicial.tipo === "unica" ? "semanal" : regraInicial.tipo);
-  const [intervalo, definirIntervalo] = useState(regraInicial.tipo === "unica" ? 1 : regraInicial.intervalo);
+  const [tipo, definirTipo] = useState<Tipo>(regraInicial.tipo);
+  const [intervalo, definirIntervalo] = useState(regraInicial.intervalo);
   const [dias, definirDias] = useState<DiaDaSemanaISO[]>(
     regraInicial.tipo === "semanal" ? regraInicial.dias : [diaDaSemanaISO(data)],
   );

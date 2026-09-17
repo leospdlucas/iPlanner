@@ -88,9 +88,9 @@ describe("campos novos entre aparelhos", () => {
   });
 
   it("um campo que esta versão não conhece passa intacto pela junção", () => {
-    const futuro = { ...base(), dupla: { chave: "x" } } as Planner & { dupla: unknown };
-    const juntos = mesclarPlanners(base(), futuro, 5_000) as Planner & { dupla?: unknown };
-    expect(juntos.dupla).toEqual({ chave: "x" });
+    const futuro = { ...base(), algoDoFuturo: { x: 1 } } as Planner & { algoDoFuturo: unknown };
+    const juntos = mesclarPlanners(base(), futuro, 5_000) as Planner & { algoDoFuturo?: unknown };
+    expect(juntos.algoDoFuturo).toEqual({ x: 1 });
     expect(juntos.versaoEsquema).toBe(ESQUEMA_ATUAL);
   });
 

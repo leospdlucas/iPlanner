@@ -88,8 +88,6 @@ export interface Dia {
 export type OrdemNoMes = 1 | 2 | 3 | 4 | -1;
 
 export type RegraDeRepeticao =
-  /** Um compromisso de um dia só (a porta para compartilhar um evento avulso). */
-  | { tipo: "unica" }
   | { tipo: "diaria"; intervalo: number }
   | { tipo: "semanal"; intervalo: number; dias: DiaDaSemanaISO[] }
   | { tipo: "mensal"; intervalo: number; modo: "dia"; dia: number }
